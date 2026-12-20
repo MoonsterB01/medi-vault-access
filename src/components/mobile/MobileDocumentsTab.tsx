@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Pill, Calendar, Download, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Pill, Calendar, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DocumentCard } from "@/components/patient/DocumentCard";
@@ -44,6 +45,10 @@ export function MobileDocumentsTab({ documents, prescriptions, onDeleteDocument 
 
   return (
     <div className="space-y-6">
+      <Button variant="outline" className="w-full" asChild>
+        <Link to="/document-timeline"><Clock className="mr-2 h-4 w-4" /> Records Timeline</Link>
+      </Button>
+
       {/* Filter chips */}
       <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
         {FILTERS.map((f) => (

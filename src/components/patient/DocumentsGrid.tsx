@@ -1,5 +1,8 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Clock } from "lucide-react";
 import { DocumentCard } from "./DocumentCard";
+import { Button } from "@/components/ui/button";
 import { categoryOf } from "@/lib/documentScore";
 import { cn } from "@/lib/utils";
 
@@ -28,21 +31,26 @@ export function DocumentsGrid({ documents, onDownload, onDelete }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2 flex-wrap">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            onClick={() => setFilter(f.key)}
-            className={cn(
-              "px-3 py-1.5 rounded-full text-xs font-medium transition-colors border",
-              filter === f.key
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-background text-muted-foreground border-border hover:bg-muted"
-            )}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex gap-2 flex-wrap">
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setFilter(f.key)}
+              className={cn(
+                "px-3 py-1.5 rounded-full text-xs font-medium transition-colors border",
+                filter === f.key
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-background text-muted-foreground border-border hover:bg-muted"
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <Button variant="outline" size="sm" asChild className="w-full sm:w-auto">
+          <Link to="/document-timeline"><Clock className="mr-2 h-4 w-4" /> Records Timeline</Link>
+        </Button>
       </div>
 
       {filtered.length > 0 ? (

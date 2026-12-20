@@ -1,206 +1,309 @@
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { AlertCircle, ArrowRight, FileText, Search, Users } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useActivePatient } from "@/contexts/ActivePatientContext";
 import { supabase } from "@/integrations/supabase/client";
-import { useToast } from "@/hooks/use-toast";
-import { useNavigate } from "react-router-dom";
-import { FileText, Calendar, Clock, Search, Download, Trash2, Users } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 
-/**
- * @interface DocumentData
- * @description Defines the structure of a document data object for the timeline.
- */
 interface DocumentData {
   id: string;
   filename: string;
-  document_type: string;
-  description: string;
+  document_type: string | null;
+  description: string | null;
   uploaded_at: string;
-  file_size: number;
-  tags: string[];
-  file_path: string;
 }
 
-/**
- * @interface GroupedDocuments
- * @description Defines the structure of documents grouped by date.
- */
-interface GroupedDocuments {
-  [key: string]: DocumentData[];
+interface PatientOption {
+  id: string;
+  name: string;
 }
 
-/**
- * @interface DocumentTimelineProps
- * @description Defines the props for the DocumentTimeline component.
- * @property {any} [user] - The current user object.
- */
 interface DocumentTimelineProps {
-  user?: any;
+  user?: { id: string } | null;
 }
 
-/**
- * @function DocumentTimeline
- * @description A page component that displays a chronological timeline of a patient's medical documents.
- * @param {DocumentTimelineProps} [props] - The props for the component.
- * @returns {JSX.Element} - The rendered DocumentTimeline page component.
- */
+const DATE_FORMAT: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  timeZone: "Asia/Kolkata",
+};
+
+function uploadedDate(value: string) {
+  return new Date(value).toLocaleDateString("en-IN", DATE_FORMAT);
+}
+
 export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
+  const { activePatient, isFamilyMode } = useActivePatient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [availablePatients, setAvailablePatients] = useState<PatientOption[]>([]);
+  const [selectedOwnPatientId, setSelectedOwnPatientId] = useState("");
+  const [selectedPatient, setSelectedPatient] = useState<PatientOption | null>(null);
+  const [selectedProfileKey, setSelectedProfileKey] = useState("");
   const [documents, setDocuments] = useState<DocumentData[]>([]);
-  const [filteredDocuments, setFilteredDocuments] = useState<DocumentData[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [documentsProfileKey, setDocumentsProfileKey] = useState("");
   const [loading, setLoading] = useState(true);
-  const [availablePatients, setAvailablePatients] = useState<any[]>([]);
-  const [selectedPatient, setSelectedPatient] = useState<any>(null);
-  const { toast } = useToast();
-  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
+
+  const searchQuery = searchParams.get("q") || "";
+  const activeProfileKey = isFamilyMode
+    ? `family:${activePatient?.patientId || "none"}`
+    : `own:${selectedOwnPatientId || "none"}`;
+  const visiblePatient = selectedProfileKey === activeProfileKey ? selectedPatient : null;
+  const visibleDocuments = documentsProfileKey === activeProfileKey ? documents : [];
 
   useEffect(() => {
-    if (user) {
-      fetchAccessiblePatients();
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (!searchQuery.trim()) {
-      setFilteredDocuments(documents);
-    } else {
-      const filtered = documents.filter(doc =>
-        doc.filename.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        doc.description?.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-      setFilteredDocuments(filtered);
-    }
-  }, [searchQuery, documents]);
-
-  const fetchAccessiblePatients = async () => {
+    const currentRequest = ++requestId.current;
     setLoading(true);
-    try {
-      const { data: patients, error } = await supabase
-        .from('patients')
-        .select('*')
-        .eq('created_by', user.id);
-      if (error) throw error;
-      setAvailablePatients(patients || []);
-      if (patients && patients.length === 1) {
-        setSelectedPatient(patients[0]);
-        fetchDocuments(patients[0].id);
+    setError(null);
+    setSelectedPatient(null);
+    setSelectedProfileKey("");
+    setDocuments([]);
+    setDocumentsProfileKey("");
+
+    const loadTimeline = async () => {
+      if (!user?.id) {
+        setError("Sign in to view your records timeline.");
+        return;
       }
-    } catch (error: any) {
-      toast({ title: "Error fetching patient data", description: error.message, variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
-  };
 
-  const handlePatientSelect = async (patientId: string) => {
-    const patient = availablePatients.find(p => p.id === patientId);
-    if (patient) {
+      if (isFamilyMode) {
+        setAvailablePatients([]);
+        if (!activePatient?.patientId || activePatient.permissions?.view !== true) {
+          setError("You do not have view access to this linked profile. Ask the patient to restore access or choose another profile.");
+          return;
+        }
+
+        const { data: patient, error: patientError } = await supabase
+          .from("patients")
+          .select("id, name")
+          .eq("id", activePatient.patientId)
+          .maybeSingle();
+
+        if (currentRequest !== requestId.current) return;
+        if (patientError) throw patientError;
+        if (!patient) {
+          setError("This family profile is unavailable or your access has been revoked. No other profile has been opened.");
+          return;
+        }
+
         setSelectedPatient(patient);
-        await fetchDocuments(patient.id);
-    }
-  };
+        setSelectedProfileKey(activeProfileKey);
 
-  const fetchDocuments = async (patientId: string) => {
-    setLoading(true);
-    try {
-      const { data, error } = await supabase.from('documents').select('*').eq('patient_id', patientId).order('uploaded_at', { ascending: false });
-      if (error) throw error;
+        const { data, error: documentsError } = await supabase
+          .from("documents")
+          .select("id, filename, document_type, description, uploaded_at")
+          .eq("patient_id", patient.id)
+          .order("uploaded_at", { ascending: false });
+
+        if (currentRequest !== requestId.current) return;
+        if (documentsError) throw documentsError;
+        setDocuments(data || []);
+        setDocumentsProfileKey(activeProfileKey);
+        return;
+      }
+
+      const { data: patients, error: patientsError } = await supabase
+        .from("patients")
+        .select("id, name")
+        .eq("created_by", user.id)
+        .order("name", { ascending: true });
+
+      if (currentRequest !== requestId.current) return;
+      if (patientsError) throw patientsError;
+
+      const ownedPatients = patients || [];
+      setAvailablePatients(ownedPatients);
+      const requestedPatient = ownedPatients.find((patient) => patient.id === selectedOwnPatientId);
+      const patient = requestedPatient || (ownedPatients.length === 1 ? ownedPatients[0] : null);
+
+      if (!patient) {
+        if (selectedOwnPatientId) setSelectedOwnPatientId("");
+        return;
+      }
+      if (patient.id !== selectedOwnPatientId) {
+        setSelectedOwnPatientId(patient.id);
+        return;
+      }
+
+      const profileKey = `own:${patient.id}`;
+      setSelectedPatient(patient);
+      setSelectedProfileKey(profileKey);
+
+      const { data, error: documentsError } = await supabase
+        .from("documents")
+        .select("id, filename, document_type, description, uploaded_at")
+        .eq("patient_id", patient.id)
+        .order("uploaded_at", { ascending: false });
+
+      if (currentRequest !== requestId.current) return;
+      if (documentsError) throw documentsError;
       setDocuments(data || []);
-    } catch (error: any) {
-      toast({ title: "Error fetching documents", description: error.message, variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
+      setDocumentsProfileKey(profileKey);
+    };
+
+    loadTimeline()
+      .catch((timelineError: { message?: string }) => {
+        if (currentRequest !== requestId.current) return;
+        setDocuments([]);
+        setDocumentsProfileKey("");
+        setError(timelineError.message || "Could not load this records timeline. Please try again.");
+      })
+      .finally(() => {
+        if (currentRequest === requestId.current) setLoading(false);
+      });
+
+    return () => {
+      if (currentRequest === requestId.current) requestId.current += 1;
+    };
+  }, [user?.id, isFamilyMode, activePatient?.patientId, activePatient?.permissions?.view, activeProfileKey, selectedOwnPatientId]);
+
+  const filteredDocuments = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return visibleDocuments;
+    return visibleDocuments.filter((document) =>
+      document.filename?.toLowerCase().includes(query) ||
+      document.description?.toLowerCase().includes(query)
+    );
+  }, [searchQuery, visibleDocuments]);
+
+  const groupedDocuments = useMemo(() => {
+    return filteredDocuments.reduce((groups, document) => {
+      const date = uploadedDate(document.uploaded_at);
+      groups[date] = [...(groups[date] || []), document];
+      return groups;
+    }, {} as Record<string, DocumentData[]>);
+  }, [filteredDocuments]);
+
+  const handlePatientSelect = (patientId: string) => {
+    requestId.current += 1;
+    setDocuments([]);
+    setDocumentsProfileKey("");
+    setSelectedPatient(null);
+    setSelectedProfileKey("");
+    setError(null);
+    setSelectedOwnPatientId(patientId);
   };
 
-  const groupDocumentsByDate = (docs: DocumentData[]): GroupedDocuments => {
-    return docs.reduce((acc, doc) => {
-      const date = new Date(doc.uploaded_at).toDateString();
-      if (!acc[date]) acc[date] = [];
-      acc[date].push(doc);
-      return acc;
-    }, {} as GroupedDocuments);
+  const handleSearch = (value: string) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set("q", value);
+      else next.delete("q");
+      return next;
+    }, { replace: true });
   };
-
-  const groupedDocuments = groupDocumentsByDate(filteredDocuments);
-
-  if (loading) {
-    return <div className="flex items-center justify-center p-8"><div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin"></div></div>;
-  }
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-2">Document Timeline</h1>
-      <p className="text-muted-foreground mb-6">A chronological view of all medical documents.</p>
+    <div className="container mx-auto max-w-5xl px-4 py-6 sm:py-8">
+      <h1 className="text-2xl sm:text-3xl font-bold mb-2">Records Timeline</h1>
+      <p className="text-muted-foreground mb-6">Find a report by its name or description, then open the original.</p>
 
-      {availablePatients.length > 1 && (
-        <div className="mb-6 max-w-sm">
-          <Label htmlFor="patient-select">Select Patient</Label>
-          <Select value={selectedPatient?.id || ""} onValueChange={handlePatientSelect}>
-            <SelectTrigger id="patient-select"><SelectValue placeholder="Select a patient to view their timeline" /></SelectTrigger>
+      {!isFamilyMode && availablePatients.length > 1 && (
+        <div className="mb-6 max-w-sm space-y-2">
+          <Label htmlFor="patient-select">Patient profile</Label>
+          <Select value={selectedOwnPatientId} onValueChange={handlePatientSelect}>
+            <SelectTrigger id="patient-select">
+              <SelectValue placeholder="Choose a patient profile" />
+            </SelectTrigger>
             <SelectContent>
-              {availablePatients.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              {availablePatients.map((patient) => (
+                <SelectItem key={patient.id} value={patient.id}>{patient.name}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
       )}
 
-      {selectedPatient ? (
-        <>
-          <div className="mb-8">
-            <Input
-              placeholder="Search in timeline..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="max-w-sm"
-            />
-          </div>
-          <div className="relative">
-            {Object.keys(groupedDocuments).length > 0 ? (
-              <div className="space-y-12">
-                <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-border -z-10"></div>
-                {Object.entries(groupedDocuments).map(([date, docs]) => (
-                  <div key={date} className="space-y-6 pl-10">
-                    <h2 className="text-lg font-semibold sticky top-0 bg-background/80 backdrop-blur-sm py-2 -ml-10 pl-10">
-                      <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-4 h-4 bg-primary rounded-full border-4 border-background"></span>
-                      {new Date(date).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
-                    </h2>
-                    <div className="space-y-4">
-                      {docs.map((doc) => (
-                        <Card key={doc.id}>
-                          <CardHeader>
-                            <CardTitle>{doc.filename}</CardTitle>
-                            <CardDescription>{doc.document_type.replace(/_/g, ' ')}</CardDescription>
-                          </CardHeader>
-                          <CardContent>
-                            <p className="text-sm text-muted-foreground">{doc.description}</p>
-                          </CardContent>
-                        </Card>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-16 text-muted-foreground">
-                <FileText className="h-12 w-12 mx-auto mb-4" />
-                <h3 className="text-lg font-semibold mb-2">No Documents Found</h3>
-                <p>There are no documents in this timeline yet.</p>
-              </div>
-            )}
-          </div>
-        </>
-      ) : (
-        <div className="text-center py-16 text-muted-foreground">
-          <Users className="h-12 w-12 mx-auto mb-4" />
-          <h3 className="text-lg font-semibold mb-2">Select a Patient</h3>
-          <p>Please select a patient to view their document timeline.</p>
+      {visiblePatient && (
+        <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-4">
+          <span className="text-sm text-muted-foreground">Viewing records for</span>
+          <span className="font-semibold">{visiblePatient.name}</span>
+          <Badge variant="secondary">{isFamilyMode ? "Linked family profile" : "Your profile"}</Badge>
         </div>
       )}
+
+      {error && (
+        <Alert variant="destructive" className="mb-6">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>Records unavailable</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center p-12" role="status" aria-label="Loading records timeline">
+          <div className="h-8 w-8 rounded-full border-4 border-primary border-t-transparent animate-spin" />
+        </div>
+      ) : !error && visiblePatient ? (
+        <>
+          <div className="relative mb-8 max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              aria-label="Search reports by name or description"
+              placeholder="Search report name or description"
+              value={searchQuery}
+              onChange={(event) => handleSearch(event.target.value)}
+              className="pl-9"
+            />
+          </div>
+
+          {Object.keys(groupedDocuments).length > 0 ? (
+            <div className="space-y-8">
+              {Object.entries(groupedDocuments).map(([date, datedDocuments]) => (
+                <section key={date} aria-label={`Uploaded ${date}`}>
+                  <h2 className="mb-4 border-b pb-2 text-lg font-semibold">Uploaded {date}</h2>
+                  <div className="space-y-4">
+                    {datedDocuments.map((document) => (
+                      <Card key={document.id}>
+                        <CardHeader className="pb-3">
+                          <CardTitle className="break-words text-lg">{document.filename || "Untitled report"}</CardTitle>
+                          <CardDescription className="capitalize">
+                            {(document.document_type || "report").replace(/_/g, " ")}
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          {document.description ? (
+                            <p className="min-w-0 text-sm text-muted-foreground">{document.description}</p>
+                          ) : <span />}
+                          <Button asChild className="w-full shrink-0 sm:w-auto">
+                            <Link to={`/document/${document.id}`} aria-label={`Open report ${document.filename || "Untitled report"}`}>
+                              Open report <ArrowRight className="ml-2 h-4 w-4" />
+                            </Link>
+                          </Button>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <div className="py-16 text-center text-muted-foreground">
+              <FileText className="mx-auto mb-4 h-12 w-12" />
+              <h2 className="mb-2 text-lg font-semibold text-foreground">
+                {searchQuery ? "No matching reports" : "No reports yet"}
+              </h2>
+              <p>{searchQuery ? "Try a different report name or description." : "Reports uploaded for this profile will appear here."}</p>
+            </div>
+          )}
+        </>
+      ) : !error && !loading ? (
+        <div className="py-16 text-center text-muted-foreground">
+          <Users className="mx-auto mb-4 h-12 w-12" />
+          <h2 className="mb-2 text-lg font-semibold text-foreground">
+            {availablePatients.length === 0 ? "No patient profiles found" : "Choose a patient profile"}
+          </h2>
+          <p>{availablePatients.length === 0 ? "Create a patient profile before using the records timeline." : "Select a profile above to see only its reports."}</p>
+        </div>
+      ) : null}
     </div>
   );
 }
