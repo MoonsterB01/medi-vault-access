@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowRight, FileText, Search, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,7 @@ interface DocumentData {
   filename: string;
   document_type: string | null;
   description: string | null;
-  uploaded_at: string;
+  uploaded_at: string | null;
 }
 
 interface PatientOption {
@@ -35,13 +35,18 @@ const DATE_FORMAT: Intl.DateTimeFormatOptions = {
   timeZone: "Asia/Kolkata",
 };
 
-function uploadedDate(value: string) {
-  return new Date(value).toLocaleDateString("en-IN", DATE_FORMAT);
+function uploadedDate(value: string | null) {
+  if (!value || !Number.isFinite(new Date(value).getTime())) return "Upload date unknown";
+  return `Uploaded ${new Date(value).toLocaleDateString("en-IN", DATE_FORMAT)}`;
 }
 
 export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
   const { activePatient, isFamilyMode } = useActivePatient();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [availablePatientsKey, setAvailablePatientsKey] = useState("");
+  const [stateProfileKey, setStateProfileKey] = useState("");
   const [availablePatients, setAvailablePatients] = useState<PatientOption[]>([]);
   const [selectedOwnPatientId, setSelectedOwnPatientId] = useState("");
   const [selectedPatient, setSelectedPatient] = useState<PatientOption | null>(null);
@@ -52,15 +57,33 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
 
-  const searchQuery = searchParams.get("q") || "";
-  const activeProfileKey = isFamilyMode
-    ? `family:${activePatient?.patientId || "none"}`
-    : `own:${selectedOwnPatientId || "none"}`;
+  const activeProfileKey = JSON.stringify([
+    user?.id ?? null,
+    isFamilyMode ? "family" : "own",
+    activePatient?.permissions?.view ?? null,
+    isFamilyMode ? activePatient?.patientId ?? null : selectedOwnPatientId || null,
+  ]);
+  const currentIdentity = useRef(activeProfileKey);
+  currentIdentity.current = activeProfileKey;
+  const visibleAvailablePatients = availablePatientsKey === activeProfileKey ? availablePatients : [];
+  const visibleError = stateProfileKey === activeProfileKey ? error : null;
+  const visibleLoading = stateProfileKey !== activeProfileKey || loading;
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("q")) return;
+    params.delete("q");
+    navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true });
+  }, [location.pathname, location.search, location.hash, navigate]);
   const visiblePatient = selectedProfileKey === activeProfileKey ? selectedPatient : null;
   const visibleDocuments = documentsProfileKey === activeProfileKey ? documents : [];
 
   useEffect(() => {
     const currentRequest = ++requestId.current;
+    const isCurrent = () => currentRequest === requestId.current && currentIdentity.current === activeProfileKey;
+    setStateProfileKey(activeProfileKey);
+    setAvailablePatients([]);
+    setAvailablePatientsKey("");
     setLoading(true);
     setError(null);
     setSelectedPatient(null);
@@ -87,7 +110,7 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
           .eq("id", activePatient.patientId)
           .maybeSingle();
 
-        if (currentRequest !== requestId.current) return;
+        if (!isCurrent()) return;
         if (patientError) throw patientError;
         if (!patient) {
           setError("This family profile is unavailable or your access has been revoked. No other profile has been opened.");
@@ -103,7 +126,7 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
           .eq("patient_id", patient.id)
           .order("uploaded_at", { ascending: false });
 
-        if (currentRequest !== requestId.current) return;
+        if (!isCurrent()) return;
         if (documentsError) throw documentsError;
         setDocuments(data || []);
         setDocumentsProfileKey(activeProfileKey);
@@ -116,11 +139,12 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
         .eq("created_by", user.id)
         .order("name", { ascending: true });
 
-      if (currentRequest !== requestId.current) return;
+      if (!isCurrent()) return;
       if (patientsError) throw patientsError;
 
       const ownedPatients = patients || [];
       setAvailablePatients(ownedPatients);
+      setAvailablePatientsKey(activeProfileKey);
       const requestedPatient = ownedPatients.find((patient) => patient.id === selectedOwnPatientId);
       const patient = requestedPatient || (ownedPatients.length === 1 ? ownedPatients[0] : null);
 
@@ -133,7 +157,7 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
         return;
       }
 
-      const profileKey = `own:${patient.id}`;
+      const profileKey = activeProfileKey;
       setSelectedPatient(patient);
       setSelectedProfileKey(profileKey);
 
@@ -143,7 +167,7 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
         .eq("patient_id", patient.id)
         .order("uploaded_at", { ascending: false });
 
-      if (currentRequest !== requestId.current) return;
+      if (!isCurrent()) return;
       if (documentsError) throw documentsError;
       setDocuments(data || []);
       setDocumentsProfileKey(profileKey);
@@ -151,13 +175,13 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
 
     loadTimeline()
       .catch((timelineError: { message?: string }) => {
-        if (currentRequest !== requestId.current) return;
+        if (!isCurrent()) return;
         setDocuments([]);
         setDocumentsProfileKey("");
         setError(timelineError.message || "Could not load this records timeline. Please try again.");
       })
       .finally(() => {
-        if (currentRequest === requestId.current) setLoading(false);
+        if (isCurrent()) setLoading(false);
       });
 
     return () => {
@@ -192,21 +216,12 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
     setSelectedOwnPatientId(patientId);
   };
 
-  const handleSearch = (value: string) => {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      if (value) next.set("q", value);
-      else next.delete("q");
-      return next;
-    }, { replace: true });
-  };
-
   return (
     <div className="container mx-auto max-w-5xl px-4 py-6 sm:py-8">
       <h1 className="text-2xl sm:text-3xl font-bold mb-2">Records Timeline</h1>
       <p className="text-muted-foreground mb-6">Find a report by its name or description, then open the original.</p>
 
-      {!isFamilyMode && availablePatients.length > 1 && (
+      {!isFamilyMode && visibleAvailablePatients.length > 1 && (
         <div className="mb-6 max-w-sm space-y-2">
           <Label htmlFor="patient-select">Patient profile</Label>
           <Select value={selectedOwnPatientId} onValueChange={handlePatientSelect}>
@@ -214,7 +229,7 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
               <SelectValue placeholder="Choose a patient profile" />
             </SelectTrigger>
             <SelectContent>
-              {availablePatients.map((patient) => (
+              {visibleAvailablePatients.map((patient) => (
                 <SelectItem key={patient.id} value={patient.id}>{patient.name}</SelectItem>
               ))}
             </SelectContent>
@@ -230,19 +245,19 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
         </div>
       )}
 
-      {error && (
+      {visibleError && (
         <Alert variant="destructive" className="mb-6">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Records unavailable</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{visibleError}</AlertDescription>
         </Alert>
       )}
 
-      {loading ? (
+      {visibleLoading ? (
         <div className="flex items-center justify-center p-12" role="status" aria-label="Loading records timeline">
           <div className="h-8 w-8 rounded-full border-4 border-primary border-t-transparent animate-spin" />
         </div>
-      ) : !error && visiblePatient ? (
+      ) : !visibleError && visiblePatient ? (
         <>
           <div className="relative mb-8 max-w-sm">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -250,7 +265,7 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
               aria-label="Search reports by name or description"
               placeholder="Search report name or description"
               value={searchQuery}
-              onChange={(event) => handleSearch(event.target.value)}
+              onChange={(event) => setSearchQuery(event.target.value)}
               className="pl-9"
             />
           </div>
@@ -258,8 +273,8 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
           {Object.keys(groupedDocuments).length > 0 ? (
             <div className="space-y-8">
               {Object.entries(groupedDocuments).map(([date, datedDocuments]) => (
-                <section key={date} aria-label={`Uploaded ${date}`}>
-                  <h2 className="mb-4 border-b pb-2 text-lg font-semibold">Uploaded {date}</h2>
+                <section key={date} aria-label={date}>
+                  <h2 className="mb-4 border-b pb-2 text-lg font-semibold">{date}</h2>
                   <div className="space-y-4">
                     {datedDocuments.map((document) => (
                       <Card key={document.id}>
@@ -295,13 +310,13 @@ export default function DocumentTimeline({ user }: DocumentTimelineProps = {}) {
             </div>
           )}
         </>
-      ) : !error && !loading ? (
+      ) : !visibleError && !visibleLoading ? (
         <div className="py-16 text-center text-muted-foreground">
           <Users className="mx-auto mb-4 h-12 w-12" />
           <h2 className="mb-2 text-lg font-semibold text-foreground">
-            {availablePatients.length === 0 ? "No patient profiles found" : "Choose a patient profile"}
+            {visibleAvailablePatients.length === 0 ? "No patient profiles found" : "Choose a patient profile"}
           </h2>
-          <p>{availablePatients.length === 0 ? "Create a patient profile before using the records timeline." : "Select a profile above to see only its reports."}</p>
+          <p>{visibleAvailablePatients.length === 0 ? "Create a patient profile before using the records timeline." : "Select a profile above to see only its reports."}</p>
         </div>
       ) : null}
     </div>
