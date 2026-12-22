@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { User, Copy, ChevronDown, ChevronUp, Clock, MoreVertical, LogOut, CreditCard, CalendarPlus, Settings } from "lucide-react";
+import { User, Copy, ChevronDown, ChevronUp, Clock, MoreVertical, LogOut, CreditCard, CalendarPlus, Settings, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useNavigate } from "react-router-dom";
@@ -65,6 +65,7 @@ export function MobileHeader({ patientData, user, subscription }: MobileHeaderPr
             variant="ghost"
             size="icon"
             className="h-9 w-9"
+            aria-label="Records Timeline"
             onClick={() => navigate('/document-timeline')}
           >
             <Clock className="h-4 w-4" />
@@ -85,11 +86,15 @@ export function MobileHeader({ patientData, user, subscription }: MobileHeaderPr
           {/* Menu dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-9 w-9">
+              <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="More options">
                 <MoreVertical className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onClick={() => navigate('/patient-dashboard#family')}>
+                <Users className="mr-2 h-4 w-4" />
+                Family Access
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => navigate('/patient-dashboard#book-appointment')}>
                 <CalendarPlus className="mr-2 h-4 w-4" />
                 Book Appointment
