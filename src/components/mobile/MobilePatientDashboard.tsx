@@ -17,6 +17,7 @@ import { WellbeingPage } from "@/components/wellbeing/WellbeingPage";
 import { PatientSummary as PatientSummaryType } from "@/types/patient-summary";
 import { PulsingDot } from "@/components/PulsingDot";
 import { FamilyModeBanner } from "@/components/family/FamilyModeBanner";
+import { FamilyAccessTab } from "@/components/family/FamilyAccessTab";
 
 interface MobilePatientDashboardProps {
   user: any;
@@ -92,6 +93,8 @@ export function MobilePatientDashboard({
         );
       case 'passport':
         return <HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} />;
+      case 'family':
+        return <FamilyAccessTab user={user} patientData={patientData} />;
       case 'documents':
         return (
           <MobileDocumentsTab
