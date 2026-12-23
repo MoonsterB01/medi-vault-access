@@ -12,6 +12,7 @@ import {
   createErrorResponse
 } from "../_shared/diagnostics.ts";
 import { authenticateRequest, assertPatientPermission } from "../_shared/auth.ts";
+import { validateUpload } from "./validate-upload.ts";
 
 interface UploadRequest {
   file: {
@@ -60,7 +61,14 @@ const handler = async (req: Request): Promise<Response> => {
       return createErrorResponse(requestId, 400, 'invalid_request_body', err.message, origin);
     }
 
-    const { file, ocrResult, aiVisionResult, fileHash, patientId } = uploadData;
+    const { file, ocrResult, aiVisionResult, fileHash: claimedHash, patientId } = uploadData ?? {};
+    const validation = await validateUpload(file, claimedHash);
+    if (validation.ok === false) {
+      return createErrorResponse(requestId, validation.status, validation.code, validation.message, origin);
+    }
+    let fileBuffer = validation.bytes;
+    const fileHash = validation.hash;
+    file.type = validation.type;
     const documentType = uploadData.documentType || 'other';
 
     console.log(JSON.stringify({ requestId, userId: user.id, step: 'fetching_patient_record' }));
@@ -89,6 +97,9 @@ const handler = async (req: Request): Promise<Response> => {
     if (fileHash) {
       const { data: isBlocked, error: hashError } = await supabase.rpc('is_file_blocked', { hash_input: fileHash });
       logDbQuery(requestId, 'blocked_files', 'rpc_is_file_blocked', hashError, isBlocked ? 1 : 0);
+      if (hashError) {
+        return createErrorResponse(requestId, 503, 'file_check_unavailable', 'Could not check this file. Please try again.', origin);
+      }
       if (isBlocked) {
         return createErrorResponse(requestId, 403, 'file_blocked', 'File has been blocked', origin);
       }
@@ -206,16 +217,7 @@ const handler = async (req: Request): Promise<Response> => {
       }
     }
 
-    // Convert base64 to buffer for storage upload
-    console.log(JSON.stringify({ requestId, step: 'converting_to_buffer', fileSize: file.size }));
-    let fileBuffer: Uint8Array;
-    try {
-      fileBuffer = Uint8Array.from(atob(file.content), c => c.charCodeAt(0));
-    } catch (conversionError: any) {
-      console.error(JSON.stringify({ requestId, step: 'buffer_conversion_failed', error: conversionError.message }));
-      return createErrorResponse(requestId, 400, 'invalid_file_content', 'Failed to process file content', origin);
-    }
-    
+    // The validated bytes and server-computed hash are used for storage.
     const filePath = `${patient.id}/${crypto.randomUUID()}-${file.name}`;
     console.log(JSON.stringify({ requestId, step: 'uploading_to_storage', filePath }));
 

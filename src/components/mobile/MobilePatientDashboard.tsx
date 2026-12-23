@@ -36,6 +36,7 @@ interface MobilePatientDashboardProps {
   refreshPatientData: () => Promise<void>;
   fetchPatientData: (userId: string) => Promise<void>;
   canUpload: boolean;
+  uploadTargetReady: boolean;
   canManageAppointments: boolean;
 }
 
@@ -56,6 +57,7 @@ export function MobilePatientDashboard({
   refreshPatientData,
   fetchPatientData,
   canUpload,
+  uploadTargetReady,
   canManageAppointments,
 }: MobilePatientDashboardProps) {
   const location = useLocation();
@@ -131,14 +133,15 @@ export function MobilePatientDashboard({
           />
         );
       case 'upload':
-        return (
+        return uploadTargetReady ? (
           <MobileUploadTab
+            key={patientData.id}
             onUploadSuccess={onUploadSuccess}
-            targetPatientId={patientData?.id}
-            targetPatientName={patientData?.name}
+            targetPatientId={patientData.id}
+            targetPatientName={patientData.name}
             canUpload={canUpload}
           />
-        );
+        ) : <p role="status" className="p-4 text-muted-foreground">Loading the selected patient before saving a report…</p>;
       default:
         return (
           <MobileSummaryTab

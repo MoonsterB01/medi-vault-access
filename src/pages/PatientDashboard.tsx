@@ -63,6 +63,11 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
   const subscription = useSubscription(user?.id, patientData?.id);
   const { activePatient, isFamilyMode, switchToOwnAccount } = useActivePatient();
   const canUploadForActivePatient = !isFamilyMode || activePatient?.permissions?.upload === true;
+  // The selected account can change before its asynchronous patient fetch completes.
+  // Never mount an upload flow with a previous profile's id.
+  const uploadTargetReady = Boolean(patientData?.id && user?.id && (
+    isFamilyMode ? patientData.id === activePatient?.patientId : patientData.created_by === user.id
+  ));
   const canManageActivePatientAppointments = !isFamilyMode || activePatient?.permissions?.appointments === true;
 
   useEffect(() => {
@@ -457,6 +462,7 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
           refreshPatientData={refreshPatientData}
           fetchPatientData={fetchPatientData}
           canUpload={canUploadForActivePatient}
+          uploadTargetReady={uploadTargetReady}
           canManageAppointments={canManageActivePatientAppointments}
         />
       </ErrorBoundary>
@@ -757,12 +763,15 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
               </TabsContent>
               
               <TabsContent value="upload" className="mt-6" id="tab-content-upload">
-                <DocumentUpload
-                  onUploadSuccess={onUploadSuccess}
-                  targetPatientId={patientData?.id}
-                  targetPatientName={patientData?.name}
-                  canUpload={canUploadForActivePatient}
-                />
+                {uploadTargetReady ? (
+                  <DocumentUpload
+                    key={patientData.id}
+                    onUploadSuccess={onUploadSuccess}
+                    targetPatientId={patientData.id}
+                    targetPatientName={patientData.name}
+                    canUpload={canUploadForActivePatient}
+                  />
+                ) : <p role="status" className="text-muted-foreground">Loading the selected patient before saving a report…</p>}
               </TabsContent>
 
               <TabsContent value="family" className="mt-6" id="tab-content-family">

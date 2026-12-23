@@ -144,8 +144,15 @@ export default function DocumentUpload({
         .eq("id", documentId)
         .maybeSingle();
 
-      if (error) return;
-      if (data?.ai_summary || data?.extracted_text || data?.auto_categories?.length || data?.extracted_entities) {
+      if (error) {
+        setProcessingStatus("needs-review");
+        return;
+      }
+      const entities = data?.extracted_entities;
+      const hasEntities = !!entities && typeof entities === "object" && Object.values(entities).some(
+        value => Array.isArray(value) ? value.length > 0 : Boolean(value)
+      );
+      if (data?.ai_summary || data?.extracted_text || data?.auto_categories?.length || hasEntities) {
         setProcessingStatus("ready");
         return;
       }
@@ -165,6 +172,11 @@ export default function DocumentUpload({
       return;
     }
 
+    if (selectedFile.size === 0 || !/\.(pdf|jpe?g|png)$/i.test(selectedFile.name)) {
+      toast({ title: "Unsupported or empty file", description: "Please choose a PDF, JPG or PNG report.", variant: "destructive" });
+      clearFileInput();
+      return;
+    }
     if (selectedFile.size > 20 * 1024 * 1024) {
       toast({ title: "File too large", description: "Please choose a PDF or photo smaller than 20 MB.", variant: "destructive" });
       clearFileInput();
@@ -240,6 +252,7 @@ export default function DocumentUpload({
     } catch (error: any) {
       console.error("Upload error:", error);
       setUploadPhase("idle");
+      clearFileInput();
       toast({
         title: "Report not saved",
         description: error?.message || "Please check your connection and try again.",
@@ -372,7 +385,7 @@ export default function DocumentUpload({
               <CheckCircle className="mt-0.5 h-6 w-6 shrink-0 text-trust" aria-hidden="true" />
               <div className="min-w-0">
                 <h2 className="font-semibold">Saved to {destination}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Your report is safe. Details are being read in the background.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{processingStatus === "needs-review" ? "Your original report is saved. Details need review." : processingStatus === "ready" ? "Your original report is saved. Review the extracted details before relying on them." : "Your report is safe. Details are being read in the background."}</p>
               </div>
             </div>
 
@@ -387,7 +400,7 @@ export default function DocumentUpload({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{file.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {processingStatus === "ready" ? "Details are ready to review." : "Details are still being read."}
+                  {processingStatus === "ready" ? "Details are ready to review." : processingStatus === "needs-review" ? "Details need review." : "Details are still being read."}
                 </p>
               </div>
             </div>
