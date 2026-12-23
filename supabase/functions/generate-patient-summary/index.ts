@@ -22,36 +22,17 @@ const handler = async (req: Request): Promise<Response> => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
 
-    const { documentId, patientId } = await req.json();
-
-    if (!patientId) {
-      return new Response(JSON.stringify({ error: 'patientId is required' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      });
-    }
-
-    if (!(await assertOwnsPatient(supabase, caller, patientId))) {
-      return forbidden(corsHeaders);
-    }
-
-
-    // Validate UUID format for patientId
+    const body = await req.json();
+    const { documentId, patientId } = body ?? {};
+    const replyError = (error: string, status: number) => new Response(JSON.stringify({ error }), {
+      status, headers: { 'Content-Type': 'application/json', ...corsHeaders },
+    });
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(patientId)) {
-      return new Response(JSON.stringify({ error: 'Invalid patient ID format' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      });
+    if (typeof patientId !== 'string' || !uuidRegex.test(patientId)) return replyError('Invalid patient ID', 400);
+    if (documentId != null && (typeof documentId !== 'string' || !uuidRegex.test(documentId))) {
+      return replyError('Invalid document ID', 400);
     }
-
-    // Validate documentId if provided
-    if (documentId && !uuidRegex.test(documentId)) {
-      return new Response(JSON.stringify({ error: 'Invalid document ID format' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      });
-    }
+    if (!(await assertOwnsPatient(supabase, caller, patientId))) return forbidden(corsHeaders);
 
     // If a documentId is provided, process the new document
     if (documentId) {
@@ -59,11 +40,11 @@ const handler = async (req: Request): Promise<Response> => {
           .from('documents')
           .select('extracted_entities, uploaded_at, document_type, id')
           .eq('id', documentId)
-          .single();
+          .eq('patient_id', patientId)
+          .maybeSingle();
 
-        if (docError || !document) {
-          throw new Error(`Failed to fetch document ${documentId}: ${docError?.message}`);
-        }
+        if (docError) return replyError('Could not read report', 500);
+        if (!document) return replyError('Report not found', 404);
 
         const newEntities = document.extracted_entities || {};
         const today = new Date().toISOString().split('T')[0];
