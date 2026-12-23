@@ -1,163 +1,105 @@
-// Edge function: link-family-access
-// Validates a Patient Shareable ID (PID), links the calling user as a family helper,
-// and creates a notification for the patient owner.
-
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+});
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
-
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return respond({ error: "Method not allowed" }, 405);
   try {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return jsonResponse({ error: "Missing authorization header" }, 401);
-    }
-
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
-    // Client bound to caller (to identify F)
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
+    const authorization = req.headers.get("Authorization");
+    if (!authorization) return respond({ error: "Not authenticated" }, 401);
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const caller = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
-
-    const { data: userData, error: userErr } = await userClient.auth.getUser();
-    if (userErr || !userData.user) {
-      return jsonResponse({ error: "Not authenticated" }, 401);
+    const { data: identity, error: identityError } = await caller.auth.getUser();
+    if (identityError || !identity.user) return respond({ error: "Not authenticated" }, 401);
+    const actor = identity.user.id;
+    let body: Record<string, unknown>;
+    try { body = await req.json(); } catch { return respond({ error: "Invalid request" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return respond({ error: "Invalid request" }, 400);
+    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    // Old clients interpret success as an active grant; fail closed until refreshed.
+    if (body.action == null) return respond({ error: "Refresh MediVault to request family access" }, 409);
+    const action = body.action;
+    if (action === "request") {
+      if (!identity.user.email_confirmed_at || !identity.user.email)
+        return respond({ error: "Confirm your account email before requesting family access" }, 403);
+      if (typeof body.shareable_id !== "string" || !body.shareable_id.trim() || body.shareable_id.length > 64)
+        return respond({ error: "Enter a valid Patient Shareable ID" }, 400);
+      const { error } = await admin.rpc("request_family_consent", { p_actor: actor, p_pid: body.shareable_id });
+      if (error) throw error;
+      return respond({ success: true, status: "request_submitted" });
     }
-    const familyUserId = userData.user.id;
-
-    const { shareable_id } = await req.json();
-    if (!shareable_id || typeof shareable_id !== "string") {
-      return jsonResponse({ error: "shareable_id is required" }, 400);
+    if (action === "pending") {
+      const { data, error } = await admin.rpc("pending_family_consent", { p_actor: actor });
+      if (error) throw error;
+      const requests = await Promise.all((data ?? []).map(async (r: any) => {
+        const { data: profile, error: profileError } = await admin.auth.admin.getUserById(r.requester_id);
+        if (profileError || !profile.user) return null;
+        const confirmed = Boolean(profile.user.email_confirmed_at && profile.user.email);
+        return { request_id: r.request_id, patient_id: r.patient_id, requester_name: r.requester_name,
+          requester_email: confirmed ? profile.user.email : null, requested_at: r.requested_at };
+      }));
+      return respond({ requests: requests.filter(Boolean) });
     }
-    const trimmedPid = shareable_id.trim().toUpperCase();
-
-    // Service client to bypass RLS for the lookup (we still enforce server-side)
-    const adminClient = createClient(supabaseUrl, serviceKey);
-
-    // 1. Find the patient by shareable_id
-    const { data: patient, error: patientErr } = await adminClient
-      .from("patients")
-      .select("id, name, created_by, shareable_id")
-      .eq("shareable_id", trimmedPid)
-      .maybeSingle();
-
-    if (patientErr) {
-      console.error("Patient lookup error:", patientErr);
-      return jsonResponse({ error: "Failed to look up patient" }, 500);
+    if (action === "helpers") {
+      if (typeof body.patient_id !== "string" || !uuid.test(body.patient_id))
+        return respond({ error: "Invalid patient" }, 400);
+      // Verify the signed-in caller owns this exact patient using caller RLS.
+      const { data: patient, error: patientError } = await caller.from("patients")
+        .select("id").eq("id", body.patient_id).eq("created_by", actor).maybeSingle();
+      if (patientError) throw patientError;
+      if (!patient) return respond({ error: "Only the patient owner can review helpers" }, 403);
+      const { data: links, error: linksError } = await caller.from("family_access")
+        .select("id, family_user_id, granted_at, permissions").eq("patient_id", patient.id)
+        .eq("is_active", true).is("revoked_at", null);
+      if (linksError) throw linksError;
+      const helpers = await Promise.all((links ?? []).map(async (link: any) => {
+        const [{ data: profile }, { data: authProfile }] = await Promise.all([
+          admin.from("users").select("name").eq("id", link.family_user_id).maybeSingle(),
+          admin.auth.admin.getUserById(link.family_user_id),
+        ]);
+        const verifiedEmail = authProfile?.user?.email_confirmed_at ? authProfile.user.email : null;
+        return { ...link, family_user: { id: link.family_user_id, name: profile?.name ?? null, email: verifiedEmail ?? null } };
+      }));
+      return respond({ helpers });
     }
-    if (!patient) {
-      return jsonResponse(
-        { error: "No patient found with that Shareable ID" },
-        404,
-      );
-    }
-
-    // 2. Prevent self-linking
-    if (patient.created_by === familyUserId) {
-      return jsonResponse(
-        { error: "You cannot link to your own patient account" },
-        400,
-      );
-    }
-
-    // 3. Check for existing active link
-    const { data: existing } = await adminClient
-      .from("family_access")
-      .select("id, is_active")
-      .eq("patient_id", patient.id)
-      .eq("family_user_id", familyUserId)
-      .maybeSingle();
-
-    if (existing && existing.is_active) {
-      return jsonResponse(
-        { error: "You already have access to this patient" },
-        409,
-      );
-    }
-
-    // 4. Create or reactivate the family access link
-    let linkId: string;
-    if (existing) {
-      const { data: updated, error: updErr } = await adminClient
-        .from("family_access")
-        .update({
-          is_active: true,
-          revoked_at: null,
-          granted_at: new Date().toISOString(),
-        })
-        .eq("id", existing.id)
-        .select("id")
-        .single();
-      if (updErr) {
-        console.error("Reactivate error:", updErr);
-        return jsonResponse({ error: "Failed to reactivate access" }, 500);
+    if (action === "decide") {
+      if (typeof body.request_id !== "string" || !uuid.test(body.request_id) || typeof body.approve !== "boolean" ||
+          typeof body.upload !== "boolean" || typeof body.appointments !== "boolean")
+        return respond({ error: "Invalid decision" }, 400);
+      if (body.approve) {
+        const { data: pending, error: requestError } = await admin.from("family_access_requests")
+          .select("requester_id").eq("id", body.request_id).eq("owner_id", actor).eq("status", "pending").maybeSingle();
+        if (requestError) throw requestError;
+        if (!pending) return respond({ error: "Request unavailable or already decided" }, 409);
+        const { data: profile, error: profileError } = await admin.auth.admin.getUserById(pending.requester_id);
+        if (profileError || !profile.user?.email_confirmed_at || !profile.user.email)
+          return respond({ error: "Requester must confirm their account email" }, 409);
       }
-      linkId = updated.id;
-    } else {
-      const { data: inserted, error: insErr } = await adminClient
-        .from("family_access")
-        .insert({
-          patient_id: patient.id,
-          family_user_id: familyUserId,
-          permissions: { view: true, upload: true, appointments: true },
-        })
-        .select("id")
-        .single();
-      if (insErr) {
-        console.error("Insert error:", insErr);
-        return jsonResponse({ error: "Failed to create access link" }, 500);
-      }
-      linkId = inserted.id;
+      const { data, error } = await admin.rpc("decide_family_consent", {
+        p_actor: actor, p_request: body.request_id, p_approve: body.approve,
+        p_upload: body.upload, p_appointments: body.appointments,
+      });
+      if (error) throw error;
+      if (data !== true) return respond({ error: "Request unavailable or already decided" }, 409);
+      return respond({ success: true, status: body.approve ? "approved" : "declined" });
     }
-
-    // 5. Get the family member's name for the notification
-    const { data: familyUser } = await adminClient
-      .from("users")
-      .select("name, email")
-      .eq("id", familyUserId)
-      .maybeSingle();
-
-    const familyName = familyUser?.name || familyUser?.email || "A family member";
-
-    // 6. Notify the patient owner
-    await adminClient.rpc("create_notification", {
-      target_user_id: patient.created_by,
-      notification_title: "Family access granted",
-      notification_message:
-        `${familyName} now has access to your medical records. You can revoke this anytime from the Family Access tab.`,
-      notification_type: "family_access_granted",
-      metadata_param: {
-        family_user_id: familyUserId,
-        family_name: familyName,
-        link_id: linkId,
-      },
-    });
-
-    return jsonResponse({
-      success: true,
-      link_id: linkId,
-      patient: { id: patient.id, name: patient.name },
-    });
-  } catch (err) {
-    console.error("link-family-access error:", err);
-    return jsonResponse({ error: "Internal server error" }, 500);
+    return respond({ error: "Invalid action" }, 400);
+  } catch (error) {
+    console.error("Family consent operation failed", error instanceof Error ? error.name : "database error");
+    return respond({ error: "Could not complete family access request. Please try again." }, 500);
   }
 });
-
-function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}

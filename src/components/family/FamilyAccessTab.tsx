@@ -31,6 +31,14 @@ interface IncomingLink {
   patient: { id: string; name: string; shareable_id: string | null } | null;
 }
 
+interface PendingRequest {
+  request_id: string;
+  patient_id: string;
+  requester_name: string | null;
+  requester_email: string | null;
+  requested_at: string;
+}
+
 interface OutgoingLink {
   id: string;
   family_user_id: string;
@@ -52,6 +60,11 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
   const [helping, setHelping] = useState<IncomingLink[]>([]);
   const [helpers, setHelpers] = useState<OutgoingLink[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [review, setReview] = useState<PendingRequest | null>(null);
+  const [allowUpload, setAllowUpload] = useState(false);
+  const [allowAppointments, setAllowAppointments] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [pidInput, setPidInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -76,7 +89,16 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
 
   const loadLinks = async () => {
     setLoading(true);
+    setPending([]);
     try {
+      const { data: pendingResult, error: pendingError } = await supabase.functions.invoke("link-family-access", {
+        body: { action: "pending" },
+      });
+      if (pendingError || !Array.isArray(pendingResult?.requests)) {
+        toast({ title: "Could not check pending requests", description: "Refresh to try again.", variant: "destructive" });
+      } else {
+        setPending(pendingResult.requests);
+      }
       // 1. People I'm helping (where I am the family member)
       const { data: helpingData, error: helpingErr } = await supabase
         .from("family_access" as any)
@@ -108,34 +130,12 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
       );
 
       // 2. People with access to my records (only if I own a patient record)
-      if (patientData?.id) {
-        const { data: helpersData, error: helpersErr } = await supabase
-          .from("family_access" as any)
-          .select("id, family_user_id, granted_at, permissions")
-          .eq("patient_id", patientData.id)
-          .eq("is_active", true);
-
-        if (helpersErr) throw helpersErr;
-
-        const userIds = (helpersData || []).map((l: any) => l.family_user_id);
-        let usersById: Record<string, any> = {};
-        if (userIds.length > 0) {
-          const { data: usersData } = await supabase
-            .from("users")
-            .select("id, name, email")
-            .in("id", userIds);
-          usersById = (usersData || []).reduce((acc: any, u: any) => {
-            acc[u.id] = u;
-            return acc;
-          }, {});
-        }
-
-        setHelpers(
-          (helpersData || []).map((l: any) => ({
-            ...l,
-            family_user: usersById[l.family_user_id] || null,
-          }))
-        );
+      if (patientData?.id && patientData.created_by === user.id) {
+        const { data: helperResult, error: helpersErr } = await supabase.functions.invoke("link-family-access", {
+          body: { action: "helpers", patient_id: patientData.id },
+        });
+        if (helpersErr || !Array.isArray(helperResult?.helpers)) throw helpersErr || new Error("Could not review current helpers.");
+        setHelpers(helperResult.helpers);
       } else {
         setHelpers([]);
       }
@@ -164,14 +164,14 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
     setSubmitting(true);
     try {
       const { data, error } = await supabase.functions.invoke("link-family-access", {
-        body: { shareable_id: pidInput.trim() },
+        body: { action: "request", shareable_id: pidInput.trim() },
       });
       if (error) throw error;
-      if (data?.error) throw new Error(data.error);
+      if (data?.status !== "request_submitted") throw new Error("The request could not be confirmed.");
 
       toast({
-        title: "Access linked",
-        description: `You now have access to ${data?.patient?.name || "this patient"}'s records.`,
+        title: "Request submitted",
+        description: "If the patient ID is valid, the patient must approve your request before you can access their records.",
       });
       setPidInput("");
       setLinkDialogOpen(false);
@@ -187,14 +187,32 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
     }
   };
 
+  const handleDecision = async (approve: boolean) => {
+    if (!review || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("link-family-access", {
+        body: { action: "decide", request_id: review.request_id, approve,
+          upload: approve && allowUpload, appointments: approve && allowAppointments },
+      });
+      if (error || data?.success !== true) throw new Error("Request expired, changed, or could not be saved.");
+      toast({ title: approve ? "Access approved" : "Request declined" });
+      setReview(null);
+      await loadLinks();
+    } catch (error: any) {
+      toast({ title: "Decision not confirmed", description: error.message, variant: "destructive" });
+      await loadLinks();
+    } finally { setReviewBusy(false); }
+  };
+
   const handleLeave = async (linkId: string, patientName?: string) => {
     if (!confirm(`Stop helping ${patientName || "this patient"}? You will lose access to their records.`)) return;
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("family_access" as any)
         .delete()
-        .eq("id", linkId);
-      if (error) throw error;
+        .eq("id", linkId).select("id");
+      if (error || !data?.length) throw error || new Error("Access could not be confirmed removed.");
       toast({ title: "You have left", description: "Access removed." });
       await loadLinks();
     } catch (err: any) {
@@ -205,11 +223,11 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
   const handleRevoke = async (linkId: string, helperName?: string) => {
     if (!confirm(`Revoke access for ${helperName || "this person"}?`)) return;
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("family_access" as any)
         .update({ is_active: false, revoked_at: new Date().toISOString() })
-        .eq("id", linkId);
-      if (error) throw error;
+        .eq("id", linkId).eq("is_active", true).select("id");
+      if (error || !data?.length) throw error || new Error("Revocation could not be confirmed.");
       toast({ title: "Access revoked", description: "They can no longer view your records." });
       await loadLinks();
     } catch (err: any) {
@@ -248,14 +266,14 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
           <DialogTrigger asChild>
             <Button>
               <UserPlus className="h-4 w-4 mr-2" />
-              Add Family Member
+              Request Family Access
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Link a family member's account</DialogTitle>
+              <DialogTitle>Request access to a family member's account</DialogTitle>
               <DialogDescription>
-                Enter the Patient Shareable ID (PID) of the person you want to help. They will be notified.
+                Enter the Patient Shareable ID (PID) of the person you want to help. The patient must approve the request in Family Access before you can view records.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-2 py-2">
@@ -269,7 +287,7 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
                 }}
               />
               <p className="text-xs text-muted-foreground">
-                Ask the patient to share their PID from their dashboard.
+                Ask the patient to share their PID from their dashboard. Your profile name and confirmed account email will be shown to them.
               </p>
             </div>
             <DialogFooter>
@@ -278,12 +296,53 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
               </Button>
               <Button onClick={handleLink} disabled={submitting}>
                 {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                Link Account
+                Send Request
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>
+
+      {/* Only owner-authorized pending requests are returned by the server. */}
+      {pending.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Requests awaiting your approval</CardTitle>
+            <CardDescription>No records are shared until you approve a request.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {pending.filter(r => r.patient_id === patientData?.id).map(r => (
+              <div key={r.request_id} className="flex items-center justify-between gap-3 p-4 border rounded-lg flex-wrap">
+                <div className="min-w-0">
+                  <p className="font-medium">{r.requester_name || "Unnamed user"}</p>
+                  <p className="text-sm break-all">{r.requester_email || "Email not confirmed"}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(r.requested_at).toLocaleDateString()}</p>
+                </div>
+                <Button variant="outline" onClick={() => {
+                  setAllowUpload(false); setAllowAppointments(false); setReview(r);
+                }}>Review request</Button>
+              </div>
+            ))}
+            {!pending.some(r => r.patient_id === patientData?.id) && <p className="text-sm text-muted-foreground">Switch to your own patient profile to review requests.</p>}
+          </CardContent>
+        </Card>
+      )}
+      <Dialog open={!!review} onOpenChange={open => { if (!open && !reviewBusy) setReview(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Review family access</DialogTitle>
+            <DialogDescription>Confirm you recognize {review?.requester_name || "the requester"} ({review?.requester_email || "email not confirmed"}). Approval shares your medical records with this account.</DialogDescription>
+          </DialogHeader>
+          <p className="text-sm font-medium">View medical records</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowUpload} onChange={e => setAllowUpload(e.target.checked)} disabled={reviewBusy} /> Also allow uploads</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowAppointments} onChange={e => setAllowAppointments(e.target.checked)} disabled={reviewBusy} /> Also allow appointment management</label>
+          <p className="text-xs text-muted-foreground">You can revoke access later. Only approve an account you trust.</p>
+          <DialogFooter>
+            <Button variant="outline" disabled={reviewBusy} onClick={() => handleDecision(false)}>Decline request</Button>
+            <Button disabled={reviewBusy || !review?.requester_email} onClick={() => handleDecision(true)}>Approve selected access</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* People I'm Helping */}
       <Card>
@@ -300,7 +359,7 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
             </div>
           ) : helping.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-6">
-              You are not currently helping anyone. Click "Add Family Member" to link an account.
+              You are not currently helping anyone. Click "Request Family Access" to request access. The patient must approve first.
             </p>
           ) : (
             <div className="space-y-3">
@@ -349,7 +408,7 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
       </Card>
 
       {/* People With Access to My Records */}
-      <Card>
+      {patientData?.created_by === user.id && <Card>
         <CardHeader>
           <CardTitle className="text-lg">People With Access to My Records</CardTitle>
           <CardDescription>
@@ -367,7 +426,7 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
               {patientData?.shareable_id && (
                 <> (<code className="font-mono text-xs">{patientData.shareable_id}</code>)</>
               )}{" "}
-              with a trusted family member to allow them to help.
+              with a trusted family member so they can request access. You decide whether to approve.
             </p>
           ) : (
             <div className="space-y-3">
@@ -378,7 +437,7 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
                 >
                   <div className="space-y-1 min-w-0 flex-1">
                     <p className="font-medium">
-                      {link.family_user?.name || link.family_user?.email || "Unknown user"}
+                      {link.family_user?.name || link.family_user?.email || `Unidentified helper (link ${link.id.slice(0, 8)})`}
                     </p>
                     {link.family_user?.email && link.family_user?.name && (
                       <p className="text-xs text-muted-foreground">{link.family_user.email}</p>
@@ -403,7 +462,7 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
             </div>
           )}
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 }
