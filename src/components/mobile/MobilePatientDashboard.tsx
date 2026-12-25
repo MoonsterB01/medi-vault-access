@@ -1,3 +1,4 @@
+import { VisitPack } from "@/components/patient/VisitPack";
 import { HealthPassport } from "@/components/patient/HealthPassport";
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -21,6 +22,7 @@ import { FamilyAccessTab } from "@/components/family/FamilyAccessTab";
 
 interface MobilePatientDashboardProps {
   user: any;
+  linkedId: string | null;
   patientData: any;
   documents: any[];
   prescriptions: any[];
@@ -43,6 +45,7 @@ interface MobilePatientDashboardProps {
 
 export function MobilePatientDashboard({
   user,
+  linkedId,
   patientData,
   documents,
   prescriptions,
@@ -96,7 +99,7 @@ export function MobilePatientDashboard({
           />
         );
       case 'passport':
-        return <HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} summaryError={summaryError} />;
+        return <div className="space-y-4"><VisitPack key={patientData.id} userId={user.id} linkedId={linkedId} patient={patientData} documents={documents} /><HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} summaryError={summaryError} /></div>;
       case 'family':
         return <FamilyAccessTab user={user} patientData={patientData} />;
       case 'documents':

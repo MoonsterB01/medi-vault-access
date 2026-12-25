@@ -31,6 +31,7 @@ import { FamilyAccessTab } from "@/components/family/FamilyAccessTab";
 import { FamilyModeBanner } from "@/components/family/FamilyModeBanner";
 import { useActivePatient } from "@/contexts/ActivePatientContext";
 import { Users, BookUser } from "lucide-react";
+import { VisitPack } from "@/components/patient/VisitPack";
 import { HealthPassport } from "@/components/patient/HealthPassport";
 import { cn } from "@/lib/utils";
 
@@ -283,6 +284,7 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
       >
         <MobilePatientDashboard
           user={user}
+          linkedId={linkedId}
           patientData={patientData}
           documents={documents}
           prescriptions={prescriptions}
@@ -431,7 +433,7 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
               </TabsContent>
 
               <TabsContent value="passport" className="mt-6" id="tab-content-passport">
-                <HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} summaryError={summaryError} />
+                <div className="space-y-4"><VisitPack key={patientData.id} userId={user.id} linkedId={linkedId} patient={patientData} documents={documents} /><HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} summaryError={summaryError} /></div>
               </TabsContent>
 
               <TabsContent value="documents" className="mt-6" id="tab-content-documents">
