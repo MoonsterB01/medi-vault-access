@@ -33,6 +33,20 @@ interface UploadRequest {
 const handler = async (req: Request): Promise<Response> => {
   const requestId = createRequestId();
   const origin = req.headers.get('origin');
+  let quotaReservation: { client: any; userId: string; reservationId: string } | null = null;
+  const releaseQuotaReservation = async () => {
+    if (!quotaReservation) return;
+    const activeReservation = quotaReservation;
+    quotaReservation = null;
+    const { error } = await activeReservation.client.rpc('release_document_upload', {
+      p_user_id: activeReservation.userId,
+      p_reservation_id: activeReservation.reservationId,
+    });
+    if (error) {
+      quotaReservation = activeReservation;
+      console.error('Could not release upload quota reservation');
+    }
+  };
   
   logRequest(requestId, req);
   
@@ -104,6 +118,19 @@ const handler = async (req: Request): Promise<Response> => {
         return createErrorResponse(requestId, 403, 'file_blocked', 'File has been blocked', origin);
       }
     }
+
+    const reservationId = crypto.randomUUID();
+    const { data: quotaReserved, error: quotaError } = await supabase.rpc('reserve_document_upload', {
+      p_user_id: user.id,
+      p_reservation_id: reservationId,
+    });
+    if (quotaError) {
+      return createErrorResponse(requestId, 503, 'upload_quota_unavailable', 'Could not verify your plan limit. Please try again.', origin);
+    }
+    if (quotaReserved !== true) {
+      return createErrorResponse(requestId, 403, 'upload_limit_reached', "You've reached the upload limit for your plan. Upgrade your plan to add more reports.", origin);
+    }
+    quotaReservation = { client: supabase, userId: user.id, reservationId };
 
     let extractedText = '';
     let analysisResult: any = null;
@@ -231,6 +258,7 @@ const handler = async (req: Request): Promise<Response> => {
     logStorageOperation(requestId, 'medical-documents', 'upload', filePath, uploadError, !uploadError);
 
     if (uploadError) {
+      await releaseQuotaReservation();
       console.error(JSON.stringify({ requestId, step: 'storage_upload_failed', error: uploadError.message }));
       return createErrorResponse(requestId, 500, 'storage_upload_failed', uploadError.message, origin);
     }
@@ -314,10 +342,12 @@ const handler = async (req: Request): Promise<Response> => {
       // Clean up uploaded file since document record creation failed
       await supabase.storage.from('medical-documents').remove([filePath]);
       logStorageOperation(requestId, 'medical-documents', 'cleanup_delete', filePath, null, true);
+      await releaseQuotaReservation();
       return createErrorResponse(requestId, 500, 'document_creation_failed', docError.message, origin);
     }
 
     console.log(JSON.stringify({ requestId, step: 'document_created', documentId: document.id }));
+    await releaseQuotaReservation();
 
     // Clear file buffer from memory to reduce memory usage
     fileBuffer = new Uint8Array(0);
@@ -428,6 +458,7 @@ const handler = async (req: Request): Promise<Response> => {
     return new Response(JSON.stringify(response), { status: 200, headers: { ...corsHeaders(origin), 'Content-Type': 'application/json' } });
 
   } catch (error: any) {
+    await releaseQuotaReservation();
     console.error(JSON.stringify({ 
       requestId, 
       uncaughtError: error.message, 

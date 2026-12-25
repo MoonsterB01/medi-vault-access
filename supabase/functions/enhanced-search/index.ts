@@ -1,6 +1,8 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { authenticateRequest } from "../_shared/auth.ts";
+import { z } from "npm:zod@^4.1.11";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -13,10 +15,8 @@ const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 /**
- * @interface SearchRequest
- * @description Defines the structure of the request body for the enhanced search function.
+ * @description Validates the request body for the enhanced search function.
  * @property {string} query - The search query.
- * @property {string} userId - The ID of the user performing the search.
  * @property {string} [patientId] - The ID of the patient to filter documents for.
  * @property {string} [documentType] - The type of document to filter by.
  * @property {string[]} [categories] - An array of categories to filter by.
@@ -25,17 +25,16 @@ const supabase = createClient(supabaseUrl, supabaseServiceKey);
  * @property {number} [limit] - The maximum number of results to return.
  * @property {number} [offset] - The number of results to skip.
  */
-interface SearchRequest {
-  query: string;
-  userId: string;
-  patientId?: string;
-  documentType?: string;
-  categories?: string[];
-  dateFrom?: string;
-  dateTo?: string;
-  limit?: number;
-  offset?: number;
-}
+const searchRequestSchema = z.object({
+  query: z.string().trim().min(1).max(200),
+  patientId: z.string().uuid().optional(),
+  documentType: z.string().max(80).optional(),
+  categories: z.array(z.string().max(80)).max(20).optional(),
+  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+  offset: z.number().int().min(0).max(10000).optional(),
+});
 
 /**
  * @interface SearchResult
@@ -167,31 +166,58 @@ serve(async (req) => {
   }
 
   try {
-    const { 
-      query, 
-      userId, 
-      patientId, 
-      documentType, 
-      categories, 
-      dateFrom, 
-      dateTo, 
-      limit = 20, 
-      offset = 0 
-    }: SearchRequest = await req.json();
-
-    console.log(`Enhanced search for user ${userId}, query: "${query}"`);
-
-    // Get accessible patient IDs for the user (patients they created)
-    const { data: accessData, error: accessError } = await supabase
-      .from('patients')
-      .select('id')
-      .eq('created_by', userId);
-
-    if (accessError) {
-      throw new Error(`Failed to get user's patients: ${accessError.message}`);
+    const caller = await authenticateRequest(req);
+    if (!caller || caller.isServiceRole || !caller.userId) {
+      return new Response(JSON.stringify({ error: 'Authentication required', documents: [], total: 0 }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
-    const accessiblePatientIds = accessData.map(row => row.id);
+    const parsedRequest = searchRequestSchema.safeParse(await req.json());
+    if (!parsedRequest.success) {
+      return new Response(JSON.stringify({ error: 'Invalid search request', documents: [], total: 0 }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const {
+      query,
+      patientId,
+      documentType,
+      categories,
+      dateFrom,
+      dateTo,
+      limit = 20,
+      offset = 0,
+    } = parsedRequest.data;
+    const actorId = caller.userId;
+
+    console.log(`Enhanced search for authenticated user, query length: ${query.length}`);
+
+    const [{ data: ownedPatients, error: ownerError }, { data: familyLinks, error: familyError }] = await Promise.all([
+      supabase.from('patients').select('id').eq('created_by', actorId),
+      supabase.from('family_access').select('patient_id')
+        .eq('family_user_id', actorId)
+        .eq('is_active', true)
+        .is('revoked_at', null)
+        .eq('permissions->>view', 'true'),
+    ]);
+
+    if (ownerError || familyError) {
+      throw new Error('Failed to resolve patient access');
+    }
+
+    const accessiblePatientIds = [...new Set([
+      ...(ownedPatients ?? []).map(row => row.id),
+      ...(familyLinks ?? []).map(row => row.patient_id),
+    ])];
+
+    if (patientId && !accessiblePatientIds.includes(patientId)) {
+      return new Response(JSON.stringify({ documents: [], total: 0 }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     if (accessiblePatientIds.length === 0) {
       return new Response(JSON.stringify({ documents: [], total: 0 }), {

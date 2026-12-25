@@ -111,7 +111,6 @@ export function EnhancedDocumentSearch({ patientId, onDocumentSelect }: Enhanced
       const { data, error } = await supabase.functions.invoke('enhanced-search', {
         body: {
           query: query.trim(),
-          userId: user.data.user.id,
           patientId,
           documentType: documentType && documentType !== 'all_types' ? documentType : undefined,
           categories: selectedCategories.length > 0 ? selectedCategories : undefined,

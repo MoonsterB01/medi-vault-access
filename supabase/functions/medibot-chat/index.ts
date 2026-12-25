@@ -1,11 +1,20 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { z } from "npm:zod@^4.1.11";
+import { isConversationOwnedByCaller } from "./conversation-access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
+
+const chatRequestSchema = z.object({
+  message: z.string().trim().min(1).max(1000),
+  patientId: z.string().uuid(),
+  conversationId: z.string().uuid().optional(),
+  useWebSearch: z.boolean().optional(),
+});
 
 // Classify query type
 function classifyQuery(message: string): 'patient' | 'web' | 'mixed' {
@@ -32,38 +41,13 @@ serve(async (req) => {
   }
 
   try {
-    const { message, patientId, conversationId, useWebSearch } = await req.json();
-
-    // Validate input format
-    if (!message || typeof message !== 'string' || message.trim().length === 0) {
-      return new Response(
-        JSON.stringify({ error: 'Message is required' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    const parsedRequest = chatRequestSchema.safeParse(await req.json());
+    if (!parsedRequest.success) {
+      return new Response(JSON.stringify({ error: 'Invalid chat request' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
-
-    if (message.length > 1000) {
-      return new Response(
-        JSON.stringify({ error: 'Message too long (max 1000 characters)' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    if (!patientId) {
-      return new Response(
-        JSON.stringify({ error: 'Patient ID is required' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Validate UUID format
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(patientId)) {
-      return new Response(
-        JSON.stringify({ error: 'Invalid patient ID format' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
+    const { message, patientId, conversationId, useWebSearch = false } = parsedRequest.data;
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -101,6 +85,22 @@ serve(async (req) => {
     // Handle conversation - create new if not provided
     let activeConversationId = conversationId;
     let isNewConversation = false;
+
+    if (activeConversationId) {
+      const { data: existingConversation, error: conversationError } = await supabase
+        .from("chat_conversations")
+        .select("id, user_id, patient_id")
+        .eq("id", activeConversationId)
+        .eq("user_id", user.id)
+        .eq("patient_id", patientId)
+        .maybeSingle();
+      if (conversationError) throw new Error("Could not verify conversation access");
+      if (!isConversationOwnedByCaller(existingConversation, user.id, patientId)) {
+        return new Response(JSON.stringify({ error: "Conversation not found" }), {
+          status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
     
     if (!activeConversationId) {
       const { data: newConv, error: convError } = await supabase
@@ -204,6 +204,8 @@ Medical Notes: ${patient?.medical_notes || "None"}
       .from("chat_messages")
       .select("role, content")
       .eq("conversation_id", activeConversationId)
+      .eq("user_id", user.id)
+      .eq("patient_id", patientId)
       .order("created_at", { ascending: true })
       .limit(20);
 
@@ -332,7 +334,9 @@ IMPORTANT GUIDELINES:
     await supabase
       .from("chat_conversations")
       .update({ updated_at: new Date().toISOString() })
-      .eq("id", activeConversationId);
+      .eq("id", activeConversationId)
+      .eq("user_id", user.id)
+      .eq("patient_id", patientId);
 
     return new Response(
       JSON.stringify({ 

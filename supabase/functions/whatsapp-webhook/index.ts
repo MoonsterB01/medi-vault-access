@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { parseWhatsAppLinkCode } from "./link-code.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -131,7 +132,7 @@ async function handleLinkCommand(supabaseAdmin: any, from: string, otpCode: stri
     return;
   }
 
-  const { error: updateError } = await supabaseAdmin
+  const { data: linkedRow, error: updateError } = await supabaseAdmin
     .from("whatsapp_links")
     .update({
       phone_number: from,
@@ -140,9 +141,14 @@ async function handleLinkCommand(supabaseAdmin: any, from: string, otpCode: stri
       otp_expires_at: null,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", linkRecord.id);
+    .eq("id", linkRecord.id)
+    .eq("otp_code", otpCode)
+    .eq("verified", false)
+    .gt("otp_expires_at", new Date().toISOString())
+    .select("id")
+    .maybeSingle();
 
-  if (updateError) {
+  if (updateError || !linkedRow) {
     console.error("Link update error:", updateError);
     await sendWhatsAppReply(from, "❌ Failed to link account. Please try again.");
   } else {
@@ -176,7 +182,7 @@ async function lookupUser(supabaseAdmin: any, from: string): Promise<{ userId: s
 async function handleTextMessage(supabaseAdmin: any, from: string, text: string) {
   const user = await lookupUser(supabaseAdmin, from);
   if (!user) {
-    await sendWhatsAppReply(from, "👋 Welcome to MediBot!\n\nTo get started, link your MediVault account:\n1. Go to Settings in MediVault\n2. Find \"WhatsApp Integration\"\n3. Enter your phone number and get an OTP\n4. Send: link YOUR_OTP here\n\nExample: link 123456");
+    await sendWhatsAppReply(from, "👋 Welcome to MediBot!\n\nTo get started, link your MediVault account:\n1. Go to Settings in MediVault\n2. Find \"WhatsApp Integration\"\n3. Enter your phone number and get an OTP\n4. Send: link YOUR_OTP here\n\nExample: link 1234567890");
     return;
   }
 
@@ -317,24 +323,6 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
   }
 
   const ext = getExtension(media.mimeType);
-  const storagePath = `${user.patientId}/whatsapp-${Date.now()}.${ext}`;
-
-  // Upload to storage
-  const { error: uploadError } = await supabaseAdmin.storage
-    .from("medical-documents")
-    .upload(storagePath, media.data, {
-      contentType: media.mimeType,
-      upsert: false,
-    });
-
-  if (uploadError) {
-    console.error("Storage upload error:", uploadError);
-    await sendWhatsAppReply(from, "❌ Failed to save the file. Please try again.");
-    return;
-  }
-
-  console.log(`File uploaded to storage: ${storagePath}`);
-
   // Deduplication: check if a document with same filename and file_size already exists for this patient
   const finalFilename = fileName.includes(".") ? fileName : `${fileName}.${ext}`;
   const { data: existingDoc } = await supabaseAdmin
@@ -347,11 +335,47 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
 
   if (existingDoc) {
     console.log(`[DEDUP] Duplicate detected: ${finalFilename} (${media.data.length} bytes). Skipping.`);
-    // Remove the uploaded file since it's a duplicate
-    await supabaseAdmin.storage.from("medical-documents").remove([storagePath]);
     await sendWhatsAppReply(from, "ℹ️ This document has already been uploaded to your MediVault account. No duplicate was created.");
     return;
   }
+
+  const reservationId = crypto.randomUUID();
+  const { data: quotaReserved, error: quotaError } = await supabaseAdmin.rpc("reserve_document_upload", {
+    p_user_id: user.userId,
+    p_reservation_id: reservationId,
+  });
+  if (quotaError || quotaReserved !== true) {
+    console.error("WhatsApp upload quota could not be reserved", quotaError?.code);
+    await sendWhatsAppReply(from, quotaError
+      ? "⚠️ I couldn't check your plan limit. Please try again from MediVault."
+      : "⚠️ Your plan's report limit has been reached. Please upgrade your plan before adding more reports.");
+    return;
+  }
+
+  const releaseQuota = async () => {
+    const { error } = await supabaseAdmin.rpc("release_document_upload", {
+      p_user_id: user.userId,
+      p_reservation_id: reservationId,
+    });
+    if (error) console.error("WhatsApp upload reservation will expire automatically", error.code);
+  };
+
+  const storagePath = `${user.patientId}/whatsapp-${Date.now()}.${ext}`;
+  const { error: uploadError } = await supabaseAdmin.storage
+    .from("medical-documents")
+    .upload(storagePath, media.data, {
+      contentType: media.mimeType,
+      upsert: false,
+    });
+
+  if (uploadError) {
+    await releaseQuota();
+    console.error("Storage upload error:", uploadError);
+    await sendWhatsAppReply(from, "❌ Failed to save the file. Please try again.");
+    return;
+  }
+
+  console.log(`File uploaded to storage: ${storagePath}`);
 
   // Create document record
   const { data: doc, error: docError } = await supabaseAdmin
@@ -371,11 +395,14 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
 
   if (docError) {
     console.error("Document insert error:", docError);
+    await supabaseAdmin.storage.from("medical-documents").remove([storagePath]);
+    await releaseQuota();
     await sendWhatsAppReply(from, "❌ Failed to save document record. Please try again.");
     return;
   }
 
   console.log(`Document record created: ${doc.id}`);
+  await releaseQuota();
 
   // DELEGATE processing to generate-document-summary (separate edge function)
   // This avoids memory limits since the webhook doesn't need to hold the file + base64
@@ -479,9 +506,9 @@ Deno.serve(async (req) => {
 
         if (msgType === "text") {
           const text = message.text?.body?.trim() || "";
-          const linkMatch = text.match(/^link\s+(\d{6})$/i);
-          if (linkMatch) {
-            await handleLinkCommand(supabaseAdmin, from, linkMatch[1]);
+          const linkCode = parseWhatsAppLinkCode(text);
+          if (linkCode) {
+            await handleLinkCommand(supabaseAdmin, from, linkCode);
             continue;
           }
           await handleTextMessage(supabaseAdmin, from, text);

@@ -291,7 +291,16 @@ export default function Settings({ user }: SettingsProps) {
     if (!user || !whatsappPhone) return;
     setWhatsappLoading(true);
     try {
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpDigits: string[] = [];
+      while (otpDigits.length < 10) {
+        const randomBytes = new Uint8Array(16);
+        crypto.getRandomValues(randomBytes);
+        for (const byte of randomBytes) {
+          if (byte < 250) otpDigits.push(String(byte % 10));
+          if (otpDigits.length === 10) break;
+        }
+      }
+      const otp = otpDigits.join('');
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
       // Upsert the link record

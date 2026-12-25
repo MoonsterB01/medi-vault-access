@@ -43,7 +43,9 @@ export async function validateUpload(file: unknown, claimedHash?: unknown): Prom
   if (bytes.length !== size || !format.signature.every((value, index) => bytes[index] === value)) {
     return { ok: false, status: 400, code: "invalid_file_content", message: "The report content does not match the selected file." };
   }
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digestInput = new Uint8Array(bytes.length);
+  digestInput.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", digestInput.buffer);
   const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   if (claimedHash !== undefined && claimedHash !== null && claimedHash !== hash) {
     return { ok: false, status: 400, code: "file_hash_mismatch", message: "The file changed while uploading. Please choose it again." };

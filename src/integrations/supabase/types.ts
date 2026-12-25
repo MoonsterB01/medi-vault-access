@@ -826,6 +826,28 @@ export type Database = {
           },
         ]
       }
+      document_upload_reservations: {
+        Row: {
+          created_at: string
+          id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       documents: {
         Row: {
           ai_summary: string | null
@@ -2927,6 +2949,10 @@ export type Database = {
           patients_count: number
         }[]
       }
+      get_user_document_upload_count: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       get_user_patient_ids: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -2973,9 +2999,17 @@ export type Database = {
         }
         Returns: string
       }
+      release_document_upload: {
+        Args: { p_reservation_id: string; p_user_id: string }
+        Returns: undefined
+      }
       request_family_consent: {
         Args: { p_actor: string; p_pid: string }
         Returns: undefined
+      }
+      reserve_document_upload: {
+        Args: { p_reservation_id: string; p_user_id: string }
+        Returns: boolean
       }
       user_can_access_patient_files: {
         Args: { patient_id_param: string; user_id_param: string }

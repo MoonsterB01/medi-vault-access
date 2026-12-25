@@ -1,6 +1,8 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { authenticateRequest, assertOwnsPatient } from "../_shared/auth.ts";
+import { z } from "npm:zod@^4.1.11";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,6 +14,13 @@ const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const geminiApiKey = Deno.env.get('GEMINI_API_KEY');
 
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+const analyzeRequestSchema = z.object({
+  documentId: z.string().uuid(),
+  fileContent: z.string().min(1).max(28_000_000),
+  contentType: z.string().min(1).max(120),
+  filename: z.string().trim().min(1).max(200),
+});
 
 /**
  * @interface AnalyzeRequest
@@ -200,7 +209,41 @@ serve(async (req) => {
   }
 
   try {
-    const { documentId, fileContent, contentType, filename }: AnalyzeRequest = await req.json();
+    const caller = await authenticateRequest(req);
+    if (!caller || caller.isServiceRole || !caller.userId) {
+      return new Response(JSON.stringify({ error: 'A signed-in patient is required', success: false }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const parsedRequest = analyzeRequestSchema.safeParse(await req.json());
+    if (!parsedRequest.success) {
+      return new Response(JSON.stringify({ error: 'Invalid document analysis request', success: false }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { documentId, fileContent, contentType, filename } = parsedRequest.data;
+
+    const { data: document, error: documentError } = await supabase
+      .from('documents')
+      .select('patient_id')
+      .eq('id', documentId)
+      .maybeSingle();
+    if (documentError) throw new Error('Could not verify document ownership');
+    if (!document) {
+      return new Response(JSON.stringify({ error: 'Document not found', success: false }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    if (!(await assertOwnsPatient(supabase, caller, document.patient_id))) {
+      return new Response(JSON.stringify({ error: 'Not authorized for this document', success: false }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     console.log(`Analyzing document ${documentId} with type ${contentType}, filename: ${filename}`);
 

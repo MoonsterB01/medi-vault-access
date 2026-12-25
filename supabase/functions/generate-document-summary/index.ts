@@ -1,11 +1,18 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.53.0";
 import { authenticateRequest, assertPatientPermission, unauthorized, forbidden } from "../_shared/auth.ts";
+import { z } from "npm:zod@^4.1.11";
+import { isPatientStoragePath } from "./storage-path.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
+
+const summaryRequestSchema = z.object({
+  documentId: z.string().uuid(),
+  whatsappNumber: z.string().regex(/^\d{7,15}$/).optional(),
+});
 
 
 // Helper to send WhatsApp text reply
@@ -226,8 +233,14 @@ serve(async (req: Request) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
 
-    const { documentId, whatsappNumber } = await req.json();
-    console.log(`Generating summary for document: ${documentId}, whatsapp: ${whatsappNumber || 'none'}`);
+    const parsedRequest = summaryRequestSchema.safeParse(await req.json());
+    if (!parsedRequest.success) {
+      return new Response(JSON.stringify({ error: 'Invalid summary request' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { documentId, whatsappNumber: requestedWhatsappNumber } = parsedRequest.data;
+    console.log(`Generating summary for document ${documentId}`);
 
     if (!documentId) {
       return new Response(
@@ -254,6 +267,31 @@ serve(async (req: Request) => {
     // The owner and an active family member with view permission may request a retry.
     if (!(await assertPatientPermission(supabaseClient, caller, document.patient_id, 'view'))) {
       return forbidden(corsHeaders);
+    }
+
+    if (!isPatientStoragePath(document.file_path, document.patient_id)) {
+      return new Response(JSON.stringify({ error: 'Document unavailable' }), {
+        status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    let whatsappNumber: string | null = null;
+    if (caller.isServiceRole && requestedWhatsappNumber) {
+      const { data: patientOwner } = await supabaseClient
+        .from('patients')
+        .select('created_by')
+        .eq('id', document.patient_id)
+        .maybeSingle();
+      if (patientOwner?.created_by) {
+        const { data: verifiedLink } = await supabaseClient
+          .from('whatsapp_links')
+          .select('phone_number')
+          .eq('user_id', patientOwner.created_by)
+          .eq('phone_number', requestedWhatsappNumber)
+          .eq('verified', true)
+          .maybeSingle();
+        if (verifiedLink?.phone_number) whatsappNumber = verifiedLink.phone_number;
+      }
     }
 
 

@@ -1,6 +1,8 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { authenticateRequest } from "../_shared/auth.ts";
+import { z } from "npm:zod@^4.1.11";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,6 +14,23 @@ const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const geminiApiKey = Deno.env.get('GEMINI_API_KEY');
 
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+const analyzeRequestSchema = z.object({
+  documentId: z.union([z.string().uuid(), z.literal("temp-analysis")]),
+  contentType: z.string().min(1).max(120),
+  filename: z.string().min(1).max(200),
+  ocrResult: z.object({
+    text: z.string().min(1).max(1_000_000),
+    confidence: z.number().min(0).max(1).optional(),
+    textDensityScore: z.number().optional(),
+    medicalKeywordCount: z.number().optional(),
+    detectedKeywords: z.array(z.string().max(120)).max(100).optional(),
+    verificationStatus: z.string().max(80).optional(),
+    formatSupported: z.boolean().optional(),
+    processingNotes: z.string().max(2_000).optional(),
+    structuralCues: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
 
 /**
  * @interface AnalyzeRequest
@@ -354,7 +373,22 @@ serve(async (req) => {
   }
 
   try {
-    const { documentId, contentType, filename, ocrResult }: AnalyzeRequest = await req.json();
+    const caller = await authenticateRequest(req);
+    if (!caller?.isServiceRole) {
+      return new Response(JSON.stringify({ error: "Internal authorization required", success: false }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const parsedRequest = analyzeRequestSchema.safeParse(await req.json());
+    if (!parsedRequest.success) {
+      return new Response(JSON.stringify({ error: "Invalid analysis request", success: false }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { documentId, contentType, filename, ocrResult } = parsedRequest.data;
 
     console.log(`Enhanced analysis for document ${documentId} with type ${contentType}, filename: ${filename}`);
     
