@@ -81,7 +81,7 @@ export function FamilyAccessTab({ user, patientData }: FamilyAccessTabProps) {
       permissions: link.permissions || {},
     });
     toast({
-      title: `Now viewing ${link.patient.name}'s account`,
+      title: "Opening selected family profile",
       description: "You can switch back at any time from the banner above.",
     });
     navigate("#summary");

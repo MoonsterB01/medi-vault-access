@@ -24,6 +24,7 @@ interface MobilePatientDashboardProps {
   patientData: any;
   documents: any[];
   prescriptions: any[];
+  prescriptionsUnavailable?: boolean;
   summary: PatientSummaryType | null;
   isSummaryLoading: boolean;
   summaryError: Error | null;
@@ -45,6 +46,7 @@ export function MobilePatientDashboard({
   patientData,
   documents,
   prescriptions,
+  prescriptionsUnavailable,
   summary,
   isSummaryLoading,
   summaryError,
@@ -62,7 +64,7 @@ export function MobilePatientDashboard({
 }: MobilePatientDashboardProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("summary");
+  const [activeTab, setActiveTab] = useState(() => location.hash.replace("#", "") || "summary");
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
@@ -94,12 +96,13 @@ export function MobilePatientDashboard({
           />
         );
       case 'passport':
-        return <HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} />;
+        return <HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} summaryError={summaryError} />;
       case 'family':
         return <FamilyAccessTab user={user} patientData={patientData} />;
       case 'documents':
         return (
           <MobileDocumentsTab
+            prescriptionsUnavailable={prescriptionsUnavailable}
             documents={documents}
             prescriptions={prescriptions}
             onDeleteDocument={onDeleteDocument}
@@ -189,7 +192,7 @@ export function MobilePatientDashboard({
       {/* Scrollable Content Area with animation */}
       <MobileTabContent className="pt-4">
         <div className="px-4">
-          <FamilyModeBanner />
+          <FamilyModeBanner verifiedPatient={patientData} />
         </div>
         <div 
           className={`transition-all duration-300 ${

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import OwnedOriginalsExport from "@/components/OwnedOriginalsExport";
 import { getWhatsAppBusinessNumber, buildWhatsAppDeepLink } from "@/lib/whatsappConfig";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,7 @@ interface SettingsProps {
   user?: any;
 }
 
-type SettingsSection = 'profile' | 'security' | 'notifications' | 'billing' | 'whatsapp' | 'danger';
+type SettingsSection = 'profile' | 'security' | 'notifications' | 'billing' | 'whatsapp' | 'data' | 'danger';
 
 export default function Settings({ user }: SettingsProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('profile');
@@ -350,6 +351,7 @@ export default function Settings({ user }: SettingsProps) {
     { id: 'notifications' as const, label: 'Notifications', icon: Bell },
     { id: 'billing' as const, label: 'Billing & Storage', icon: CreditCard },
     { id: 'whatsapp' as const, label: 'WhatsApp Integration', icon: MessageCircle },
+    { id: 'data' as const, label: 'Data controls', icon: HardDrive },
     { id: 'danger' as const, label: 'Danger Zone', icon: AlertTriangle },
   ];
 
@@ -808,6 +810,7 @@ export default function Settings({ user }: SettingsProps) {
           )}
 
 
+          {activeSection === 'data' && <OwnedOriginalsExport />}
           {activeSection === 'danger' && (
             <Card className="border-destructive/50">
               <CardHeader>

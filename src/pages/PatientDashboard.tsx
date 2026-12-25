@@ -1,4 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { patientProfileKey, onlyPatientRows } from "@/lib/patient-profile-scope";
+import { resolvePatientProfile, verifyFamilyView } from "@/lib/resolve-patient-profile";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -48,27 +50,48 @@ interface PatientDashboardProps {
  * @returns {JSX.Element} - The rendered PatientDashboard page component.
  */
 export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
+  const { activePatient } = useActivePatient();
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSessionUserId(session?.user.id ?? null);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+  if (!user?.id || sessionUserId !== user.id) return <p role="status" className="p-6">Checking your account…</p>;
+  const linkedId = activePatient?.patientId ?? null;
+  // Remount *all* patient-dependent children synchronously. No previous profile's
+  // report grid, header, summary, dialogs, appointments or chatbot survive a switch.
+  return <ScopedPatientDashboard key={patientProfileKey(user.id, linkedId)} user={user} linkedId={linkedId} />;
+}
+
+function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: string | null }) {
   const [patientData, setPatientData] = useState<any>(null);
   const [documents, setDocuments] = useState<any[]>([]);
   const [prescriptions, setPrescriptions] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [profileStatus, setProfileStatus] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [prescriptionsUnavailable, setPrescriptionsUnavailable] = useState(false);
+  const [grant, setGrant] = useState<{view: true; upload: boolean; appointments: boolean} | null>(null);
+  const generation = useRef(0);
+  const mounted = useRef(false);
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("documents");
+  const [activeTab, setActiveTab] = useState(() => location.hash.replace("#", "") || "documents");
   const isMobile = useIsMobile();
-  const { summary, isLoading: isSummaryLoading, error: summaryError, refresh: refreshSummary } = usePatientSummary(patientData?.id);
+  const { summary, isLoading: isSummaryLoading, error: summaryError, refresh: refreshSummary } = usePatientSummary(profileStatus === "ready" ? patientData?.id ?? null : null);
   const [isMissingInfoDialogOpen, setMissingInfoDialogOpen] = useState(false);
   const [missingFields, setMissingFields] = useState<any[]>([]);
   const subscription = useSubscription(user?.id, patientData?.id);
-  const { activePatient, isFamilyMode, switchToOwnAccount } = useActivePatient();
-  const canUploadForActivePatient = !isFamilyMode || activePatient?.permissions?.upload === true;
+  const { switchToOwnAccount } = useActivePatient();
+  const isFamilyMode = Boolean(linkedId);
+  const canUploadForActivePatient = !isFamilyMode || grant?.upload === true;
   // The selected account can change before its asynchronous patient fetch completes.
   // Never mount an upload flow with a previous profile's id.
   const uploadTargetReady = Boolean(patientData?.id && user?.id && (
-    isFamilyMode ? patientData.id === activePatient?.patientId : patientData.created_by === user.id
+    isFamilyMode ? patientData.id === linkedId && grant?.view === true : patientData.created_by === user.id && patientData.hospital_id == null
   ));
-  const canManageActivePatientAppointments = !isFamilyMode || activePatient?.permissions?.appointments === true;
+  const canManageActivePatientAppointments = !isFamilyMode || grant?.appointments === true;
 
   useEffect(() => {
     if (patientData) {
@@ -118,240 +141,76 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
     }
   }, [location.hash]);
 
+  const loadProfile = useCallback(async () => {
+    if (!mounted.current) return;
+    const run = ++generation.current;
+    const current = () => mounted.current && run === generation.current;
+    setProfileStatus("loading");
+    setPatientData(null); setDocuments([]); setPrescriptions([]); setGrant(null);
+    setMissingFields([]); setMissingInfoDialogOpen(false); setPrescriptionsUnavailable(false);
+    try {
+      const patient = await resolvePatientProfile(user.id, linkedId, current, !linkedId);
+      if (!current()) return;
+      // All dependent rows are read for exactly this patient. Commit the snapshot together.
+      const [docs, rx] = await Promise.all([
+        supabase.from("documents").select("*, patients (name, shareable_id)").eq("patient_id", patient.id).order("uploaded_at", { ascending: false }),
+        supabase.from("prescriptions").select("*, doctors!inner (id, user_id, users!inner (name))").eq("patient_id", patient.id).order("created_at", { ascending: false })
+      ]);
+      if (!current()) return;
+      if (docs.error) throw new Error("Reports could not be loaded.");
+      const nextDocs = onlyPatientRows(docs.data, patient.id);
+      const nextRx = rx.error ? [] : onlyPatientRows(rx.data, patient.id);
+      // The link may have been revoked during these requests.
+      const permission = linkedId ? await verifyFamilyView(user.id, linkedId) : null;
+      if (!current()) return;
+      setPatientData(patient); setDocuments(nextDocs); setPrescriptions(nextRx); setGrant(permission);
+      setPrescriptionsUnavailable(Boolean(rx.error)); setProfileStatus("ready");
+    } catch {
+      if (!current()) return;
+      setPatientData(null); setDocuments([]); setPrescriptions([]); setGrant(null);
+      setProfileStatus("unavailable");
+    }
+  }, [user.id, linkedId]);
+
   useEffect(() => {
-    if (!user) return;
-    if (isFamilyMode && activePatient?.patientId) {
-      // Load the linked patient's data instead of the user's own
-      fetchPatientById(activePatient.patientId);
-    } else {
-      fetchPatientData(user.id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, isFamilyMode, activePatient?.patientId]);
+    mounted.current = true;
+    void loadProfile();
+    return () => { mounted.current = false; generation.current++; };
+  }, [loadProfile]);
 
-  const fetchPatientById = async (patientId: string) => {
-    try {
-      const { data: patient, error } = await supabase
-        .from('patients')
-        .select('*')
-        .eq('id', patientId)
-        .maybeSingle();
-      if (error) throw error;
-      if (!patient) {
-        toast({
-          title: "Access lost",
-          description: "You no longer have access to this patient. Switching back to your account.",
-          variant: "destructive",
-        });
-        switchToOwnAccount();
-        return;
+  useEffect(() => {
+    if (!linkedId || profileStatus !== "ready") return;
+    let disposed = false;
+    let check = 0;
+    const recheck = async () => {
+      const n = ++check;
+      const run = generation.current;
+      const current = () => !disposed && mounted.current && n === check && run === generation.current;
+      try {
+        const permission = await verifyFamilyView(user.id, linkedId);
+        if (current()) setGrant(permission);
+      } catch {
+        if (!current()) return;
+        generation.current++;
+        setPatientData(null); setDocuments([]); setPrescriptions([]); setGrant(null);
+        setMissingFields([]); setMissingInfoDialogOpen(false); setProfileStatus("unavailable");
       }
-      setPatientData(patient);
-      await fetchDocuments(patient.id);
-      await fetchPrescriptions(patient.id);
-    } catch (err: any) {
-      console.error('Error loading linked patient:', err);
-      toast({
-        title: "Could not load family member's data",
-        description: err.message || "Please try again or switch back to your account.",
-        variant: "destructive",
-      });
-    }
-  };
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void recheck(); };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    const interval = window.setInterval(onVisible, 30_000); // fallback if realtime isn't configured
+    const channel = supabase.channel(`family-dashboard:${user.id}:${linkedId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "family_access", filter: `patient_id=eq.${linkedId}` }, () => void recheck()).subscribe();
+    return () => {
+      disposed = true; check++; window.clearInterval(interval);
+      window.removeEventListener("focus", onVisible); document.removeEventListener("visibilitychange", onVisible);
+      void supabase.removeChannel(channel);
+    };
+  }, [user.id, linkedId, profileStatus]);
 
-  const fetchPatientData = async (userId: string, retryCount = 0) => {
-    const maxRetries = 2;
-    
-    try {
-      const { data: patient, error: patientsErr } = await supabase
-        .from('patients')
-        .select('*')
-        .eq('created_by', userId)
-        .maybeSingle();
-
-      if (patientsErr) {
-        console.error('Error fetching patient data:', patientsErr);
-        
-        // Retry on recursion or specific errors
-        if (retryCount < maxRetries && (
-          patientsErr.message?.includes('recursion') || 
-          patientsErr.code === 'PGRST301'
-        )) {
-          console.log(`Retrying patient data fetch (${retryCount + 1}/${maxRetries})...`);
-          await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
-          return fetchPatientData(userId, retryCount + 1);
-        }
-        
-        throw patientsErr;
-      }
-
-      if (!patient) {
-        // Try to create patient record if it doesn't exist
-        const { data: userData } = await supabase.auth.getUser();
-        if (userData.user) {
-          // Get user name from users table (trigger creates this for OAuth users)
-          const { data: existingUser } = await supabase
-            .from('users')
-            .select('name')
-            .eq('id', userId)
-            .single();
-          
-          const patientName = existingUser?.name || 
-                              userData.user.user_metadata?.full_name || 
-                              userData.user.user_metadata?.name || 
-                              'New Patient';
-          
-          const { data: newPatient, error: createErr } = await supabase
-            .from('patients')
-            .insert({
-              name: patientName,
-              dob: new Date(Date.now() - 30 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-              gender: 'Not Specified',
-              primary_contact: userData.user.email || '',
-              created_by: userId,
-            })
-            .select()
-            .single();
-
-          if (createErr) {
-            console.error('Error creating patient:', createErr);
-            
-            if (retryCount < maxRetries) {
-              console.log(`Retrying patient creation (${retryCount + 1}/${maxRetries})...`);
-              await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
-              return fetchPatientData(userId, retryCount + 1);
-            }
-            
-            toast({
-              title: "Patient Record Creation Failed",
-              description: "Unable to create your patient profile. Please refresh or contact support.",
-              variant: "destructive",
-            });
-            return;
-          }
-
-          if (newPatient) {
-            setPatientData(newPatient);
-            await fetchDocuments(newPatient.id);
-            await fetchPrescriptions(newPatient.id);
-            toast({
-              title: "Profile Created",
-              description: "Your patient profile has been created. Please update your information.",
-            });
-            return;
-          }
-        }
-        
-        toast({
-          title: "No Patient Record",
-          description: "No patient record found. Please contact support.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      setPatientData(patient);
-      await fetchDocuments(patient.id);
-      await fetchPrescriptions(patient.id);
-    } catch (error: any) {
-      console.error('Error fetching patient data:', error);
-      
-      // Retry on network errors
-      if (retryCount < maxRetries && error.message?.toLowerCase().includes('network')) {
-        console.log(`Retrying due to network error (${retryCount + 1}/${maxRetries})...`);
-        await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
-        return fetchPatientData(userId, retryCount + 1);
-      }
-      
-      toast({
-        title: "Error Loading Data",
-        description: "Could not load patient data. Please refresh the page or contact support if the issue persists.",
-        variant: "destructive",
-      });
-    }
-  };
-
-  const fetchDocuments = async (patientId: string, retryCount = 0) => {
-    const maxRetries = 2;
-    setLoading(true);
-    
-    try {
-      const { data: docs, error: docsError } = await supabase
-        .from('documents')
-        .select(`*, patients (name, shareable_id)`)
-        .eq('patient_id', patientId)
-        .order('uploaded_at', { ascending: false });
-
-      if (docsError) {
-        console.error('Error fetching documents:', docsError);
-        
-        // Retry on recursion or specific errors
-        if (retryCount < maxRetries && (
-          docsError.message?.includes('recursion') || 
-          docsError.code === 'PGRST301'
-        )) {
-          console.log(`Retrying documents fetch (${retryCount + 1}/${maxRetries})...`);
-          await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
-          setLoading(false);
-          return fetchDocuments(patientId, retryCount + 1);
-        }
-        
-        throw docsError;
-      }
-
-      setDocuments(docs || []);
-    } catch (error: any) {
-      console.error('Error in fetchDocuments:', error);
-      
-      // Retry on network errors
-      if (retryCount < maxRetries && error.message?.toLowerCase().includes('network')) {
-        console.log(`Retrying due to network error (${retryCount + 1}/${maxRetries})...`);
-        await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
-        setLoading(false);
-        return fetchDocuments(patientId, retryCount + 1);
-      }
-      
-      toast({
-        title: "Documents Error",
-        description: `Failed to load documents. Please refresh the page.`,
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchPrescriptions = async (patientId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from('prescriptions')
-        .select(`
-          *,
-          doctors!inner (
-            id,
-            user_id,
-            users!inner (name)
-          )
-        `)
-        .eq('patient_id', patientId)
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.error('Error fetching prescriptions:', error);
-        throw error;
-      }
-
-      setPrescriptions(data || []);
-    } catch (error: any) {
-      console.error('Error in fetchPrescriptions:', error);
-      toast({
-        title: "Prescriptions Error",
-        description: `Failed to load prescriptions.`,
-        variant: "destructive",
-      });
-    }
-  };
-
+  // The callback always reloads the currently scoped profile, never an implicit own account.
+  const fetchPatientData = async (_userId?: string) => loadProfile();
 
   const copyShareableId = (id: string) => {
     navigator.clipboard.writeText(id);
@@ -368,14 +227,7 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
     return type ? type.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'Document';
   };
 
-  const onUploadSuccess = async () => {
-    if (patientData?.id) {
-      await fetchDocuments(patientData.id);
-      // Trigger summary regeneration after upload
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      refreshSummary();
-    }
-  };
+  const onUploadSuccess = async () => { await loadProfile(); };
 
   const handleDeleteDocument = async (documentId: string, filename: string) => {
     if (!confirm(`Are you sure you want to delete "${filename}"? This action cannot be undone.`)) return;
@@ -385,12 +237,7 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
       if (error) throw error;
       toast({ title: "Document Deleted", description: `${filename} has been deleted.` });
       if (patientData?.id) {
-        await fetchDocuments(patientData.id);
-        // Refresh subscription to update upload count
-        await subscription.refresh();
-        // Trigger summary regeneration after deletion
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        refreshSummary();
+        await loadProfile();
       }
     } catch (error: any) {
       toast({ title: "Delete Failed", description: error.message, variant: "destructive" });
@@ -411,31 +258,20 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
     }
   };
 
-  const refreshPatientData = async () => {
-    try {
-      if (patientData?.id) {
-        const { data, error } = await supabase
-          .from('patients')
-          .select('*')
-          .eq('id', patientData.id)
-          .single();
-        if (error) throw error;
-        if (data) setPatientData(data);
-        
-        if (refreshSummary) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-          refreshSummary();
-        }
-      } else if (user?.id) {
-        await fetchPatientData(user.id);
-      }
-    } catch (err: any) {
-      toast({ title: "Refresh failed", description: err.message, variant: "destructive" });
-    }
-  };
+  const refreshPatientData = async () => { await loadProfile(); };
 
   // Mobile collapsed sidebar state
   const [showMobileInfo, setShowMobileInfo] = useState(false);
+
+  if (profileStatus !== "ready" || !uploadTargetReady) {
+    return <div className="mx-auto max-w-lg p-6 space-y-4">
+      {profileStatus === "loading" ? <p role="status">Loading the selected patient before displaying records…</p>
+        : <div role="alert"><h2 className="font-semibold">Records unavailable</h2>
+          <p className="text-sm text-muted-foreground">The selected profile could not be verified or access may have changed. No other profile has been opened.</p></div>}
+      {profileStatus === "unavailable" && <Button onClick={() => void loadProfile()}>Retry selected profile</Button>}
+      {isFamilyMode && <Button variant="outline" onClick={switchToOwnAccount}>Switch back to my account</Button>}
+    </div>;
+  }
 
   // Mobile layout uses dedicated component
   if (isMobile) {
@@ -450,6 +286,7 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
           patientData={patientData}
           documents={documents}
           prescriptions={prescriptions}
+          prescriptionsUnavailable={prescriptionsUnavailable}
           summary={summary}
           isSummaryLoading={isSummaryLoading}
           summaryError={summaryError}
@@ -477,7 +314,7 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
       onReset={() => user && fetchPatientData(user.id)}
     >
       <div className="container mx-auto px-4 py-8">
-        <FamilyModeBanner />
+        <FamilyModeBanner verifiedPatient={patientData} />
         {patientData && missingFields.length > 0 && (
           <MissingInfoDialog
             patientId={patientData.id}
@@ -594,7 +431,7 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
               </TabsContent>
 
               <TabsContent value="passport" className="mt-6" id="tab-content-passport">
-                <HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} />
+                <HealthPassport patient={patientData} summary={summary} isLoading={isSummaryLoading} summaryError={summaryError} />
               </TabsContent>
 
               <TabsContent value="documents" className="mt-6" id="tab-content-documents">
@@ -699,7 +536,7 @@ export default function PatientDashboard({ user }: PatientDashboardProps = {}) {
                         </div>
                       ) : (
                         <p className="text-sm text-muted-foreground text-center py-8">
-                          No prescriptions yet. Your doctor's prescriptions will appear here.
+                          {prescriptionsUnavailable ? "Could not load prescriptions. Refresh to try again." : "No prescriptions yet. Your doctor's prescriptions will appear here."}
                         </p>
                       )}
                     </CardContent>

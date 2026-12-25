@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 interface MobileDocumentsTabProps {
   documents: any[];
   prescriptions: any[];
+  prescriptionsUnavailable?: boolean;
   onDeleteDocument: (id: string, filename: string) => void;
 }
 
@@ -25,7 +26,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "other", label: "Other" },
 ];
 
-export function MobileDocumentsTab({ documents, prescriptions, onDeleteDocument }: MobileDocumentsTabProps) {
+export function MobileDocumentsTab({ documents, prescriptions, prescriptionsUnavailable, onDeleteDocument }: MobileDocumentsTabProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const { toast } = useToast();
 
@@ -91,6 +92,7 @@ export function MobileDocumentsTab({ documents, prescriptions, onDeleteDocument 
       </section>
 
       {/* Prescriptions */}
+      {prescriptionsUnavailable && <p role="alert" className="text-sm text-muted-foreground">Could not load prescriptions. Refresh to try again.</p>}
       {prescriptions.length > 0 && (
         <section>
           <h2 className="text-sm font-semibold mb-3 px-1">Doctor Prescriptions</h2>

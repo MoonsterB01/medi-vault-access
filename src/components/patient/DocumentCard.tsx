@@ -1,7 +1,7 @@
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Download, Trash2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { computeDocScore, formatRelativeDate, getDocTypeMeta } from "@/lib/documentScore";
 
@@ -59,7 +59,12 @@ export function DocumentCard({ doc, siblings = [], onDownload, onDelete, variant
         {score.label}
       </p>
 
-      <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+      <Link to={`/document/${doc.id}`} onClick={e => e.stopPropagation()}
+        title={doc.filename || "Untitled report"} className="mt-3 block text-sm font-medium break-words line-clamp-2 underline-offset-2 hover:underline">
+        {doc.filename || "Untitled report"}
+      </Link>
+
+      <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
         <span>{typeLabel}</span>
         <span>{formatRelativeDate(doc.uploaded_at)}</span>
       </div>

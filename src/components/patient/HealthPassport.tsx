@@ -9,6 +9,7 @@ interface HealthPassportProps {
   patient: any;
   summary: PatientSummary | null;
   isLoading?: boolean;
+  summaryError?: Error | null;
 }
 
 const IST: Intl.DateTimeFormatOptions = { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" };
@@ -49,11 +50,17 @@ function Section({ icon: Icon, title, children }: { icon: any; title: string; ch
 
 const Empty = ({ text }: { text: string }) => <p className="text-sm text-muted-foreground">{text}</p>;
 
-export function HealthPassport({ patient, summary, isLoading }: HealthPassportProps) {
-  if (isLoading && !patient) {
-    return <Skeleton className="h-96 w-full" />;
-  }
+export function HealthPassport({ patient, summary, isLoading, summaryError }: HealthPassportProps) {
+  if (isLoading) return <div role="status" className="space-y-3"><p>Loading the selected patient’s summary…</p><Skeleton className="h-96 w-full" /></div>;
   if (!patient) return <Empty text="Patient details are not available yet." />;
+  if (summaryError || !summary || summary.patientId !== patient.id) return (
+    <Card><CardHeader><CardTitle>Health Passport</CardTitle><CardDescription>Selected patient: {patient.name}</CardDescription></CardHeader>
+      <CardContent><p role={summaryError ? "alert" : "status"} className="text-sm text-muted-foreground">
+        {summaryError ? "The record summary could not be loaded. No clinical details are being displayed." :
+          "No record summary is available yet. This does not mean there are no conditions or reports. You can find original reports in Docs."}
+      </p></CardContent>
+    </Card>
+  );
 
   const allergies = toList(patient.allergies);
   const age = ageFromDob(patient.dob);
@@ -132,7 +139,7 @@ export function HealthPassport({ patient, summary, isLoading }: HealthPassportPr
                   </li>
                 ))}
               </ul>
-            ) : <Empty text="No confirmed conditions found in your records." />}
+            ) : <Empty text="No ongoing conditions were extracted from the available records." />}
           </Section>
         </div>
 
