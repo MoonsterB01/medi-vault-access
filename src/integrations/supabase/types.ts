@@ -995,6 +995,59 @@ export type Database = {
           },
         ]
       }
+      family_access_requests: {
+        Row: {
+          decided_at: string | null
+          id: string
+          owner_id: string
+          patient_id: string
+          requested_at: string
+          requester_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          decided_at?: string | null
+          id?: string
+          owner_id: string
+          patient_id: string
+          requested_at?: string
+          requester_id: string
+          status?: string
+        }
+        Update: {
+          decided_at?: string | null
+          id?: string
+          owner_id?: string
+          patient_id?: string
+          requested_at?: string
+          requester_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "family_access_requests_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "family_access_requests_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "family_access_requests_requester_id_fkey"
+            columns: ["requester_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       file_hashes: {
         Row: {
           content_type: string | null
@@ -2797,6 +2850,16 @@ export type Database = {
         }
         Returns: string
       }
+      decide_family_consent: {
+        Args: {
+          p_actor: string
+          p_appointments: boolean
+          p_approve: boolean
+          p_request: string
+          p_upload: boolean
+        }
+        Returns: boolean
+      }
       decrement_slot_booking: {
         Args: { p_doctor_id: string; p_slot_date: string; p_start_time: string }
         Returns: boolean
@@ -2891,6 +2954,16 @@ export type Database = {
         Returns: boolean
       }
       is_file_blocked: { Args: { hash_input: string }; Returns: boolean }
+      pending_family_consent: {
+        Args: { p_actor: string }
+        Returns: {
+          patient_id: string
+          request_id: string
+          requested_at: string
+          requester_id: string
+          requester_name: string
+        }[]
+      }
       register_file_hash: {
         Args: {
           content_type_input: string
@@ -2899,6 +2972,10 @@ export type Database = {
           size_input: number
         }
         Returns: string
+      }
+      request_family_consent: {
+        Args: { p_actor: string; p_pid: string }
+        Returns: undefined
       }
       user_can_access_patient_files: {
         Args: { patient_id_param: string; user_id_param: string }
