@@ -13,7 +13,8 @@ interface MobileDocumentsTabProps {
   documents: any[];
   prescriptions: any[];
   prescriptionsUnavailable?: boolean;
-  onDeleteDocument: (id: string, filename: string) => void;
+  onDeleteDocument: (doc: any) => void;
+  canDeleteDocument: (doc: any) => boolean;
 }
 
 type Filter = "all" | "lab" | "prescription" | "scan" | "other";
@@ -26,7 +27,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "other", label: "Other" },
 ];
 
-export function MobileDocumentsTab({ documents, prescriptions, prescriptionsUnavailable, onDeleteDocument }: MobileDocumentsTabProps) {
+export function MobileDocumentsTab({ documents, prescriptions, prescriptionsUnavailable, onDeleteDocument, canDeleteDocument }: MobileDocumentsTabProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const { toast } = useToast();
 
@@ -80,7 +81,7 @@ export function MobileDocumentsTab({ documents, prescriptions, prescriptionsUnav
                 key={doc.id}
                 doc={doc}
                 onDownload={handleDownload}
-                onDelete={(d) => onDeleteDocument(d.id, d.filename)}
+                onDelete={canDeleteDocument(doc) ? onDeleteDocument : undefined}
               />
             ))}
           </div>

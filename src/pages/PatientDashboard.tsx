@@ -34,6 +34,7 @@ import { Users, BookUser } from "lucide-react";
 import { VisitPack } from "@/components/patient/VisitPack";
 import { HealthPassport } from "@/components/patient/HealthPassport";
 import { cn } from "@/lib/utils";
+import { canRequestReportDeletion } from "@/lib/reportDeletion";
 
 /**
  * @interface PatientDashboardProps
@@ -230,19 +231,11 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
 
   const onUploadSuccess = async () => { await loadProfile(); };
 
-  const handleDeleteDocument = async (documentId: string, filename: string) => {
-    if (!confirm(`Are you sure you want to delete "${filename}"? This action cannot be undone.`)) return;
-
-    try {
-      const { error } = await supabase.from('documents').delete().eq('id', documentId);
-      if (error) throw error;
-      toast({ title: "Document Deleted", description: `${filename} has been deleted.` });
-      if (patientData?.id) {
-        await loadProfile();
-      }
-    } catch (error: any) {
-      toast({ title: "Delete Failed", description: error.message, variant: "destructive" });
-    }
+  // Use one confirmation and deletion path, in the report detail.
+  const canDeleteDocument = (doc: any) => !isFamilyMode && uploadTargetReady &&
+    canRequestReportDeletion(doc, patientData, user?.id);
+  const handleDeleteDocument = (doc: any) => {
+    if (canDeleteDocument(doc)) navigate(`/document/${doc.id}`);
   };
 
   const handleTabChange = (tab: string) => {
@@ -297,6 +290,7 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
           isMissingInfoDialogOpen={isMissingInfoDialogOpen}
           setMissingInfoDialogOpen={setMissingInfoDialogOpen}
           onDeleteDocument={handleDeleteDocument}
+          canDeleteDocument={canDeleteDocument}
           onUploadSuccess={onUploadSuccess}
           refreshPatientData={refreshPatientData}
           fetchPatientData={fetchPatientData}
@@ -563,7 +557,8 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
                               toast({ title: "Download failed", description: e.message, variant: "destructive" });
                             }
                           }}
-                          onDelete={(doc) => handleDeleteDocument(doc.id, doc.filename)}
+                          onDelete={handleDeleteDocument}
+                          canDelete={canDeleteDocument}
                         />
                       ) : (
                         <p className="text-sm text-muted-foreground text-center py-8">

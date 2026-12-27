@@ -20,9 +20,10 @@ interface Props {
   documents: any[];
   onDownload?: (doc: any) => void;
   onDelete?: (doc: any) => void;
+  canDelete?: (doc: any) => boolean;
 }
 
-export function DocumentsGrid({ documents, onDownload, onDelete }: Props) {
+export function DocumentsGrid({ documents, onDownload, onDelete, canDelete }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const filtered = useMemo(
     () => (filter === "all" ? documents : documents.filter((d) => categoryOf(d) === filter)),
@@ -56,7 +57,7 @@ export function DocumentsGrid({ documents, onDownload, onDelete }: Props) {
       {filtered.length > 0 ? (
         <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {filtered.map((doc) => (
-            <DocumentCard key={doc.id} doc={doc} siblings={documents} onDownload={onDownload} onDelete={onDelete} />
+            <DocumentCard key={doc.id} doc={doc} siblings={documents} onDownload={onDownload} onDelete={canDelete?.(doc) ? onDelete : undefined} />
           ))}
         </div>
       ) : (

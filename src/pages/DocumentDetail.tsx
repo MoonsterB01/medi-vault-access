@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -10,6 +10,11 @@ import { ArrowLeft, Download, Trash2, Eye, ChevronDown, ChevronUp, TrendingUp, I
 import { cn } from "@/lib/utils";
 import { computeDocScore, formatRelativeDate, getDocTypeMeta } from "@/lib/documentScore";
 import { triggerDocumentDownload, viewDocument } from "@/lib/storage";
+import { canRequestReportDeletion, requestReportDeletion, type DeletionStatus } from "@/lib/reportDeletion";
+import { useActivePatient } from "@/contexts/ActivePatientContext";
+import { patientProfileKey } from "@/lib/patient-profile-scope";
+import { resolvePatientProfile, verifyFamilyView } from "@/lib/resolve-patient-profile";
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { HealthScoreCard } from "@/components/patient/HealthScoreCard";
 import { KeyMetricsBars } from "@/components/patient/KeyMetricsBars";
 import { BodyHeatmap } from "@/components/patient/BodyHeatmap";
@@ -53,36 +58,63 @@ function docToSummary(doc: any): PatientSummary | null {
   };
 }
 
-export default function DocumentDetail() {
+export default function DocumentDetail({ user }: {user?: {id:string}} = {}) {
   const { id } = useParams();
+  const { activePatient } = useActivePatient();
+  const [sessionUserId, setSessionUserId] = useState<string|null>(null);
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSessionUserId(session?.user.id ?? null);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+  if(!user?.id || sessionUserId!==user.id) return <p role="status" className="p-6">Checking your account…</p>;
+  const linkedId=activePatient?.patientId??null;
+  return <ReportDetail key={patientProfileKey(user.id,linkedId)+":"+id} id={id} userId={user.id} linkedId={linkedId} />;
+}
+
+function ReportDetail({ id, userId, linkedId }: { id?: string;userId:string;linkedId:string|null }) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [doc, setDoc] = useState<any | null>(null);
   const [siblings, setSiblings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showRaw, setShowRaw] = useState(false);
+  const [canDelete, setCanDelete] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteStatus, setDeleteStatus] = useState<DeletionStatus | null>(null);
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   useEffect(() => {
     if (!id) return;
+    let cancelled = false;
     (async () => {
       setLoading(true);
-      const { data, error } = await supabase.from("documents").select("*").eq("id", id).maybeSingle();
-      if (error) toast({ title: "Could not load report", description: error.message, variant: "destructive" });
-      setDoc(data);
-
-      // Load sibling documents for the same patient so we can detect trends
-      if (data?.patient_id) {
-        const { data: sibs } = await supabase
-          .from("documents")
+      setCanDelete(false);
+      const current=()=>!cancelled && mounted.current;
+      try {
+        const patient=await resolvePatientProfile(userId,linkedId,current);
+        const {data,error}=await supabase.from("documents").select("*").eq("id",id).eq("patient_id",patient.id).maybeSingle();
+        if(!current())return;
+        if(error || !data || data.patient_id!==patient.id)throw new Error("Report unavailable.");
+        const {data:sibs,error:sibError}=await supabase.from("documents")
           .select("id, uploaded_at, extracted_entities, document_type, ai_summary")
-          .eq("patient_id", data.patient_id)
-          .order("uploaded_at", { ascending: false })
-          .limit(20);
-        setSiblings(sibs ?? []);
+          .eq("patient_id",patient.id).order("uploaded_at",{ascending:false}).limit(20);
+        if(linkedId)await verifyFamilyView(userId,linkedId);
+        if(!current())return;
+        setDoc(data);setSiblings(sibError?[]:(sibs??[]));
+        setCanDelete(!linkedId && canRequestReportDeletion(data,patient,userId));
+      } catch {
+        if(current()){setDoc(null);setSiblings([]);setCanDelete(false);}
+      } finally {
+        if(current())setLoading(false);
       }
-      setLoading(false);
     })();
-  }, [id, toast]);
+    return () => { cancelled = true; };
+  }, [id,userId,linkedId]);
 
   const score = useMemo(() => (doc ? computeDocScore(doc, siblings) : null), [doc, siblings]);
   const synthetic = useMemo(() => docToSummary(doc), [doc]);
@@ -107,12 +139,27 @@ export default function DocumentDetail() {
   };
 
   const handleDelete = async () => {
-    if (!doc) return;
-    if (!confirm(`Delete "${doc.filename}"? This can't be undone.`)) return;
-    const { error } = await supabase.from("documents").delete().eq("id", doc.id);
-    if (error) return toast({ title: "Delete failed", description: error.message, variant: "destructive" });
-    toast({ title: "Report deleted" });
-    navigate(-1);
+    if (!doc || !canDelete || linkedId || busy.current) return;
+    busy.current = true;
+    setDeleting(true);
+    let result:DeletionStatus="unconfirmed";
+    try {
+      const patient=await resolvePatientProfile(userId,null,()=>mounted.current);
+      // Re-check authenticated ownership and single personal profile before
+      // invoking the server-owned, idempotent deletion transaction.
+      if(mounted.current && canRequestReportDeletion(doc,patient,userId)) {
+        result=await requestReportDeletion(doc.id);
+      }
+    } catch { /* Do not invoke on unavailable or changed scope. */ }
+    busy.current = false;
+    if (!mounted.current) return;
+    setDeleting(false);
+    setDeleteOpen(false);
+    setDeleteStatus(result);
+    if (result === "complete") {
+      toast({ title: "Report and original file deleted" });
+      navigate("/patient-dashboard#documents", { replace: true });
+    }
   };
 
   if (loading) {
@@ -161,11 +208,40 @@ export default function DocumentDetail() {
           <Button variant="ghost" size="icon" onClick={handleDownload} aria-label="Download">
             <Download className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={handleDelete} aria-label="Delete" className="text-destructive hover:text-destructive">
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          {canDelete && (
+            <Button variant="ghost" size="icon" onClick={() => setDeleteOpen(true)} disabled={deleting} aria-label="Delete" className="text-destructive hover:text-destructive">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       </div>
+
+      {canDelete && deleteStatus && deleteStatus !== "complete" && (
+        <Card className="p-4 space-y-2 border-amber-500" role="status">
+          <p className="font-semibold">{deleteStatus === "requires_review" ? "Review required" : deleteStatus === "pending" ? "Deletion pending" : "Deletion not confirmed"}</p>
+          <p className="text-sm text-muted-foreground">{deleteStatus === "requires_review"
+            ? "This report needs additional review before it can be safely deleted. It has not been confirmed deleted."
+            : "We could not confirm that the report and original file were both removed. Retry the same report to finish or check its status."}</p>
+          {deleteStatus !== "requires_review" && <Button variant="outline" size="sm" disabled={deleting} onClick={() => setDeleteOpen(true)}>Retry deletion</Button>}
+        </Card>
+      )}
+      <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!busy.current) setDeleteOpen(open); }}>
+        <AlertDialogContent className="w-[92vw] rounded-lg sm:w-full">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this report and original file?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="break-all">{doc.filename || "Unnamed report"}</span><br /><br />
+              This permanently removes an eligible report from MediVault. Previously downloaded or cached copies may remain. Reports with linked clinical information require review.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <Button variant="destructive" disabled={deleting || !canDelete} onClick={handleDelete}>
+              {deleting ? "Checking deletion…" : "Delete report"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Header card */}
       <Card className="p-5 flex items-center gap-4">

@@ -70,7 +70,7 @@ export function DocumentCard({ doc, siblings = [], onDownload, onDelete, variant
       </div>
 
       {(onDownload || onDelete) && !compact && (
-        <div className="mt-4 flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="mt-4 flex justify-end gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
           {onDownload && (
             <Button
               size="icon"
@@ -88,7 +88,7 @@ export function DocumentCard({ doc, siblings = [], onDownload, onDelete, variant
               variant="ghost"
               className="h-7 w-7 text-destructive hover:text-destructive"
               onClick={(e) => { e.stopPropagation(); onDelete(doc); }}
-              aria-label="Delete"
+              aria-label="Manage report deletion"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>

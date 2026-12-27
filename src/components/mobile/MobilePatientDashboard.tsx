@@ -34,7 +34,8 @@ interface MobilePatientDashboardProps {
   missingFields: any[];
   isMissingInfoDialogOpen: boolean;
   setMissingInfoDialogOpen: (open: boolean) => void;
-  onDeleteDocument: (id: string, filename: string) => void;
+  onDeleteDocument: (doc: any) => void;
+  canDeleteDocument: (doc: any) => boolean;
   onUploadSuccess: () => void;
   refreshPatientData: () => Promise<void>;
   fetchPatientData: (userId: string) => Promise<void>;
@@ -58,6 +59,7 @@ export function MobilePatientDashboard({
   isMissingInfoDialogOpen,
   setMissingInfoDialogOpen,
   onDeleteDocument,
+  canDeleteDocument,
   onUploadSuccess,
   refreshPatientData,
   fetchPatientData,
@@ -109,6 +111,7 @@ export function MobilePatientDashboard({
             documents={documents}
             prescriptions={prescriptions}
             onDeleteDocument={onDeleteDocument}
+            canDeleteDocument={canDeleteDocument}
           />
         );
       case 'search':
