@@ -259,7 +259,7 @@ export default function Pricing() {
 
         <div className="text-center text-sm text-muted-foreground">
           <p>All plans include secure document storage and AI-powered analysis</p>
-          <p className="mt-2">Need help choosing? <a href="/contact" className="text-primary hover:underline">Contact us</a></p>
+          <p className="mt-2">Need help choosing? <a href="/contact-us" className="text-primary hover:underline">Contact us</a></p>
         </div>
       </div>
     </div>

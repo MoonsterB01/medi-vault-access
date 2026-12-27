@@ -1,3 +1,4 @@
+import { SUPPORT_MAILTO } from "@/lib/support-contact";
 import PublicLayout from "@/components/PublicLayout";
 import SEO from "@/components/SEO";
 import { Shield, Lock, Server, Eye, FileCheck, AlertTriangle, CheckCircle } from "lucide-react";
@@ -43,7 +44,7 @@ const securityPractices = [
       "Aligned with India's DPDP Act principles",
       "Minimal data collection",
       "No selling of user data",
-      "User-initiated data export & deletion",
+      "Export eligible original uploads in Settings",
     ],
   },
 ];
@@ -55,7 +56,7 @@ const faqItems = [
   },
   {
     question: "What happens if MediVault shuts down?",
-    answer: "You always own your data. You can export your records at any time from Settings. In the unlikely event of shutdown, you'll receive advance notice and tools to migrate your data.",
+    answer: "You can export eligible original reports you uploaded yourself in Settings > Data controls. The ZIP does not include all account data or linked family and provider records. Self-service account deletion is not currently available.",
   },
   {
     question: "Where is my data stored?",
@@ -98,7 +99,7 @@ export default function Security() {
                   <a href="/privacy-policy">Read Privacy Policy</a>
                 </Button>
                 <Button asChild variant="outline" size="lg">
-                  <a href="mailto:security@medivault.in">Contact Security Team</a>
+                  <a href={SUPPORT_MAILTO}>Report a security concern</a>
                 </Button>
               </div>
             </div>
@@ -146,10 +147,10 @@ export default function Security() {
               <AlertTriangle className="h-12 w-12 text-primary mx-auto mb-4" />
               <h2 className="text-2xl font-bold mb-4">Security Vulnerability Reporting</h2>
               <p className="text-muted-foreground mb-6">
-                Found a security vulnerability? We appreciate responsible disclosure and will work with you to address it promptly.
+                Found a security vulnerability? Report it responsibly. Do not send medical records, passwords or other sensitive information in an initial message.
               </p>
               <Button asChild>
-                <a href="mailto:security@medivault.health">Report a Vulnerability</a>
+                <a href={SUPPORT_MAILTO}>Report a Vulnerability</a>
               </Button>
             </div>
           </FadeInOnScroll>

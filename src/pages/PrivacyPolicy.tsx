@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support-contact";
 import { useState, useEffect } from "react";
 import PublicLayout from "@/components/PublicLayout";
 import SEO from "@/components/SEO";
@@ -361,12 +362,10 @@ const PrivacyPolicy = () => {
                     profile
                   </li>
                   <li>
-                    <strong>Right to Deletion:</strong> Delete your account and all associated data (with some legal
-                    exceptions)
+                    <strong>Right to Deletion:</strong> Request erasure of personal data where applicable (subject to legal exceptions). Self-service account deletion is not currently available.
                   </li>
                   <li>
-                    <strong>Right to Data Portability:</strong> Export your medical records in standard formats (PDF,
-                    CSV)
+                    <strong>Right to Data Portability:</strong> The product currently supports ZIP export of eligible original files you uploaded yourself. It is not a full account-data export.
                   </li>
                   <li>
                     <strong>Right to Restrict Access:</strong> Control who can view your records by granting and
@@ -384,10 +383,10 @@ const PrivacyPolicy = () => {
                 </ul>
 
                 <p className="mt-4">
-                  To exercise any of these rights, contact our Data Protection Officer at{" "}
-                  <a href="mailto:privacy@medivault.com" className="text-primary hover:underline">
-                    privacy@medivault.com
-                  </a>
+                  To exercise any of these rights, contact us for privacy requests at{" "}
+                  <a href={SUPPORT_MAILTO} className="text-primary hover:underline">
+                    {SUPPORT_EMAIL}
+                  </a>. Please do not send medical records or passwords in your initial message.
                 </p>
               </div>
             </section>
@@ -402,14 +401,13 @@ const PrivacyPolicy = () => {
                     active
                   </li>
                   <li>
-                    <strong>Deleted Accounts:</strong> Data permanently deleted within 30 days of account deletion
-                    request
+                    <strong>Deleted Accounts:</strong> Self-service account deletion is not currently available. A verified fixed deletion timeline is not currently published.
                   </li>
                   <li>
-                    <strong>Backups:</strong> Backup copies deleted within 90 days
+                    <strong>Backups:</strong> A verified fixed backup-deletion timeline is not currently published.
                   </li>
                   <li>
-                    <strong>Audit Logs:</strong> Access logs retained for a reasonable period for security and compliance purposes
+                    <strong>Audit Logs:</strong> A verified fixed audit-log retention timeline is not currently published.
                   </li>
                   <li>
                     <strong>Legal Holds:</strong> Data subject to legal proceedings retained until hold is lifted
@@ -438,7 +436,7 @@ const PrivacyPolicy = () => {
                   <li>Encryption in transit (TLS) and at rest (AES-256 via Supabase Storage)</li>
                   <li>Row-Level Security at the database layer so users can only access their own records</li>
                   <li>Explicit, revocable consent for family access to records</li>
-                  <li>User-initiated data export and account deletion</li>
+                  <li>ZIP export of eligible original uploads; self-service account deletion is not yet available</li>
                 </ul>
                 <p className="mt-4">
                   If you believe your privacy rights have been violated, you may contact us, or file a complaint with the Data Protection Board of India under the DPDP Act. We will not retaliate against you for filing a complaint.
@@ -509,12 +507,11 @@ const PrivacyPolicy = () => {
                   <li>Minors' medical information is protected with the same security as adult records</li>
                 </ul>
                 <p className="mt-4">
-                  If we discover we have collected information from a child under 13 without parental consent, we will
-                  delete it immediately. Parents can contact us at{" "}
-                  <a href="mailto:privacy@medivault.com" className="text-primary hover:underline">
-                    privacy@medivault.com
+                  If you believe a child’s information was collected without required parental consent, parents or guardians can contact us at{" "}
+                  <a href={SUPPORT_MAILTO} className="text-primary hover:underline">
+                    {SUPPORT_EMAIL}
                   </a>{" "}
-                  to review or delete their child's information.
+                  to request review or erasure where applicable. Please do not send medical records in your initial message.
                 </p>
               </div>
             </section>
@@ -555,15 +552,14 @@ const PrivacyPolicy = () => {
 
                 <div className="ml-4 space-y-4 mt-4">
                   <div>
-                    <h3 className="text-lg font-semibold text-foreground mb-2">Data Protection Officer</h3>
-                    <p>Email: medivault01@gmail.com</p>
-                    <p>Phone: 7737116518 ( for urgent privacy concerns)</p>
+                    <h3 className="text-lg font-semibold text-foreground mb-2">Privacy requests</h3>
+                    <p>Email: <a href={SUPPORT_MAILTO} className="text-primary hover:underline">{SUPPORT_EMAIL}</a></p>
                   </div>
 
                   <div>
                     <h3 className="text-lg font-semibold text-foreground mb-2">General Support</h3>
-                    <p>Email: medivault01@gmail.com</p>
-                    <p>Response time: Within 24 hours on weekdays</p>
+                    <p>Email: <a href={SUPPORT_MAILTO} className="text-primary hover:underline">{SUPPORT_EMAIL}</a></p>
+                    <p>Do not send medical records, passwords or other sensitive health details in an initial inquiry.</p>
                   </div>
 
                   <div>

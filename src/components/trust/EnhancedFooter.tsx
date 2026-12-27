@@ -1,4 +1,5 @@
-import { Shield, Mail, Phone, MapPin } from "lucide-react";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support-contact";
+import { Shield, Mail, MapPin } from "lucide-react";
 import { Link } from "react-router-dom";
 import logo from "@/assets/logo.png";
 
@@ -76,14 +77,8 @@ export function EnhancedFooter() {
             <ul className="space-y-3 text-sm">
               <li className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-muted-foreground" />
-                <a href="mailto:support@medivault.in" className="text-muted-foreground hover:text-foreground transition-colors">
-                  support@medivault.in
-                </a>
-              </li>
-              <li className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-muted-foreground" />
-                <a href="tel:+917737116518" className="text-muted-foreground hover:text-foreground transition-colors">
-                  +91 7737116518
+                <a href={SUPPORT_MAILTO} className="text-muted-foreground hover:text-foreground transition-colors">
+                  {SUPPORT_EMAIL}
                 </a>
               </li>
               <li className="flex items-center gap-2">

@@ -361,7 +361,7 @@ export default function Settings({ user }: SettingsProps) {
     { id: 'billing' as const, label: 'Billing & Storage', icon: CreditCard },
     { id: 'whatsapp' as const, label: 'WhatsApp Integration', icon: MessageCircle },
     { id: 'data' as const, label: 'Data controls', icon: HardDrive },
-    { id: 'danger' as const, label: 'Danger Zone', icon: AlertTriangle },
+    { id: 'danger' as const, label: 'Account deletion', icon: AlertTriangle },
   ];
 
   const storageUsed = subscription.uploadsUsed || 0;
@@ -825,19 +825,19 @@ export default function Settings({ user }: SettingsProps) {
               <CardHeader>
                 <CardTitle className="text-destructive flex items-center gap-2">
                   <AlertTriangle className="h-5 w-5" />
-                  Danger Zone
+                  Account deletion
                 </CardTitle>
-                <CardDescription>Irreversible actions for your account</CardDescription>
+                <CardDescription>Account deletion availability</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-center justify-between p-4 border border-destructive/20 rounded-lg">
                   <div>
-                    <h4 className="font-medium">Delete Account</h4>
+                    <h4 className="font-medium">Self-service account deletion</h4>
                     <p className="text-sm text-muted-foreground">
-                      Permanently delete your account and all data
+                      Not currently available. You can export eligible original uploads using Data controls. See the Privacy Policy for information about privacy rights.
                     </p>
                   </div>
-                  <Button variant="destructive">Delete Account</Button>
+                  <Button variant="outline" disabled>Not available</Button>
                 </div>
               </CardContent>
             </Card>

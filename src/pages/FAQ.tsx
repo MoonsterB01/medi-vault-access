@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@/lib/support-contact";
 import { useState } from "react";
 import { Helmet } from "react-helmet-async";
 import PublicLayout from "@/components/PublicLayout";
@@ -93,7 +94,7 @@ const FAQ = () => {
     {
       category: "For Patients",
       question: "How do I share access with family members?",
-      answer: "Go to the 'Family Access' section in your dashboard. Click 'Grant Access', enter your family member's email address, and click send. They'll receive an email invitation to create their account. Once they sign up, they can view your medical documents. Family members can only VIEW your documents - they cannot edit, delete, or upload anything."
+      answer: "Open Family Access in your dashboard. New family access requires the record owner's approval. The owner can grant view-only access or allow uploads as well. Access is revocable; it does not authorize a family member to delete the owner's reports."
     },
     {
       category: "For Patients",
@@ -103,7 +104,7 @@ const FAQ = () => {
     {
       category: "For Patients",
       question: "How do I revoke family member access?",
-      answer: "Go to the 'Family Access' section, find the family member you want to remove, and click 'Revoke Access'. Their access will be removed immediately, and they'll receive an email notification. They will no longer be able to view any of your medical documents."
+      answer: "Open Family Access and revoke the relevant grant. This blocks new access to your records through MediVault. Copies already downloaded or cached, and previously issued temporary links, may remain available until the link expires."
     },
     {
       category: "For Patients",
@@ -229,17 +230,17 @@ const FAQ = () => {
     {
       category: "Security & Privacy",
       question: "Can I delete my account and all my data?",
-      answer: "Yes, you have the right to delete your account at any time. Go to Settings > Account > Delete Account. This will permanently remove all your documents, personal information, and medical records from our system. This action cannot be undone, so make sure to download any documents you want to keep before deleting your account."
+      answer: "Self-service account deletion is not currently available. You can download eligible original files you uploaded yourself from Settings > Data controls. This ZIP is not a complete export of account data. See our Privacy Policy for information about applicable privacy rights and contact options."
     },
     {
       category: "Security & Privacy",
       question: "How long is my data stored?",
-      answer: "Your medical records are stored indefinitely as long as your account is active. This ensures you always have access to your complete medical history. If you delete your account, we permanently remove your data within 30 days. Backup copies are deleted within 90 days. We're required to keep some audit logs (who accessed what and when) for 7 years for legal compliance."
+      answer: "MediVault stores records while your account is active. Self-service account deletion is not yet available, and we do not currently publish verified fixed deletion, backup or audit-log retention timelines. See our Privacy Policy for more information."
     },
     {
       category: "Security & Privacy",
       question: "What should I do if I notice suspicious activity?",
-      answer: "If you see unauthorized access or suspicious activity in your account, immediately change your password, check your access log to see who accessed your records, revoke any suspicious family member access, and contact our support team at support@medivault.com. We take security very seriously and will investigate any reported incidents."
+      answer: "If you notice suspicious account activity, change your password, review and revoke unwanted family access, and report the issue to " + SUPPORT_EMAIL + ". Do not include passwords or medical records in your initial message."
     },
 
     // Features & Functionality
@@ -308,7 +309,7 @@ const FAQ = () => {
     {
       category: "Technical & Troubleshooting",
       question: "I'm not receiving email notifications - what's wrong?",
-      answer: "Check your spam/junk folder - sometimes our emails end up there. Add noreply@medivault.com to your contacts to prevent this. Also verify your email address is correct in Settings > Profile. If using Gmail, check the Promotions or Updates tabs. Still not receiving emails? Contact support to verify your email settings on our end."
+      answer: "Check your spam/junk folder - sometimes our emails end up there. Also verify your email address is correct in Settings > Profile. If using Gmail, check the Promotions or Updates tabs. Still not receiving emails? Contact support to verify your email settings on our end."
     },
     {
       category: "Technical & Troubleshooting",
@@ -318,12 +319,12 @@ const FAQ = () => {
     {
       category: "Technical & Troubleshooting",
       question: "What should I do if I encounter an error?",
-      answer: "Take a screenshot of the error message, note what you were trying to do when it happened, and try refreshing the page. Most temporary errors resolve with a refresh. If the error persists, log out and log back in. Still having issues? Contact our support team at support@medivault.com with your screenshot and description - we usually respond within 24 hours."
+      answer: "Take a screenshot of the error message, note what you were trying to do when it happened, and try refreshing the page. Most temporary errors resolve with a refresh. If the error persists, log out and log back in. If the issue persists, use the contact options on our Contact Us page. Describe the problem without including medical records, passwords or screenshots containing sensitive information."
     },
     {
       category: "Technical & Troubleshooting",
       question: "How do I contact support?",
-      answer: "You can reach our support team at support@medivault.com or use the 'Contact Us' page on our website. For urgent issues affecting patient safety, call our 24/7 hotline at 1-800-MEDI-VAULT. We typically respond to emails within 24 hours on weekdays. Include your account email and a detailed description of your issue for faster resolution."
+      answer: "Email " + SUPPORT_EMAIL + " for product support or privacy concerns. Do not include medical records or passwords in an initial message. MediVault is not an emergency or urgent medical support service; contact an appropriate healthcare professional or local emergency services for urgent medical needs."
     }
   ];
 
