@@ -2495,6 +2495,43 @@ export type Database = {
           },
         ]
       }
+      report_deletion_jobs: {
+        Row: {
+          bucket: string | null
+          completed_at: string | null
+          document_id: string
+          file_path: string | null
+          path_digest: string | null
+          patient_id: string
+          requested_at: string
+          requested_by: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucket?: string | null
+          completed_at?: string | null
+          document_id: string
+          file_path?: string | null
+          path_digest?: string | null
+          patient_id: string
+          requested_at?: string
+          requested_by: string
+          status?: string
+        }
+        Update: {
+          bucket?: string | null
+          completed_at?: string | null
+          document_id?: string
+          file_path?: string | null
+          path_digest?: string | null
+          patient_id?: string
+          requested_at?: string
+          requested_by?: string
+          status?: string
+        }
+        Relationships: []
+      }
       status_incidents: {
         Row: {
           affected_components: string[] | null
@@ -2894,6 +2931,10 @@ export type Database = {
         Args: { file_path: string }
         Returns: string
       }
+      finalize_report_deletion: {
+        Args: { p_actor: string; p_doc: string }
+        Returns: string
+      }
       find_next_available_slot: {
         Args: { p_doctor_id: string; p_min_date?: string }
         Returns: {
@@ -3003,6 +3044,10 @@ export type Database = {
         Args: { p_reservation_id: string; p_user_id: string }
         Returns: undefined
       }
+      report_has_derived_refs: {
+        Args: { p_doc: string; p_patient: string }
+        Returns: boolean
+      }
       request_family_consent: {
         Args: { p_actor: string; p_pid: string }
         Returns: undefined
@@ -3010,6 +3055,10 @@ export type Database = {
       reserve_document_upload: {
         Args: { p_reservation_id: string; p_user_id: string }
         Returns: boolean
+      }
+      reserve_report_deletion: {
+        Args: { p_actor: string; p_doc: string }
+        Returns: Json
       }
       user_can_access_patient_files: {
         Args: { patient_id_param: string; user_id_param: string }
