@@ -6,14 +6,16 @@ import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { resolvePatientProfile, verifyFamilyView } from "@/lib/resolve-patient-profile";
 import { downloadDocument } from "@/lib/storage";
-import { type VisitReport, type CheckedReport, type OriginalStatus, canCheckOriginal, selectedReports, verifyVisitRows, uploadDate, makeVisitHtml, MAX_VISIT_REPORTS } from "@/lib/visit-pack";
+import { type VisitReport, type CheckedReport, type OriginalStatus, canCheckOriginal, selectedReports, verifyVisitRows, uploadDate, makeVisitHtml, MAX_VISIT_REPORTS, MAX_PRINT_LABEL, normalizePrintLabel } from "@/lib/visit-pack";
 
-const FIELDS = "id,patient_id,filename,file_path,file_size,document_type,uploaded_at";
+const FIELDS = "id,patient_id,filename,file_path,file_size,document_type,uploaded_at,description";
 export function VisitPack({userId, linkedId, patient, documents}: {
   userId: string; linkedId: string | null; patient: {id:string;name:string}; documents: VisitReport[];
 }) {
   const [open,setOpen] = useState(false);
   const [ids,setIds] = useState<string[]>([]);
+  // Labels exist only in this local prepared pack; saved descriptions are never printed automatically.
+  const [printLabels,setPrintLabels] = useState<Record<string,string>>({});
   const [label,setLabel] = useState(patient.name);
   const [date,setDate] = useState("");
   const [questions,setQuestions] = useState("");
@@ -54,7 +56,7 @@ export function VisitPack({userId, linkedId, patient, documents}: {
           status="not_verified";
           try{const blob=await downloadDocument(report.file_path);if(blob.size===report.file_size)status="retrieved";}catch{/* retrieval could not be verified */}
         }
-        items.push({report,status});
+        items.push({report,status,printLabel:normalizePrintLabel(printLabels[report.id])});
       }
       await verify(run,selection);
       if(current(run)){setCheckedAt(new Date().toISOString());setChecked(items);}
@@ -89,16 +91,21 @@ export function VisitPack({userId, linkedId, patient, documents}: {
     <CardDescription>Choose relevant original reports for {patient.name}. Make a private, printable index without AI interpretation.</CardDescription></CardHeader>
     <CardContent className="space-y-3">
       {!open?<Button onClick={()=>setOpen(true)}>Create visit pack</Button>:<>
-        <p className="text-sm text-muted-foreground">Choose up to 8 reports. Uploaded dates are not report dates. Original files are opened separately.</p>
+        <p className="text-sm text-muted-foreground">Choose up to 8 reports. Uploaded dates are not report dates. Open originals in a new tab to check similar reports without losing this selection.</p>
         <label className="block text-sm font-medium">Patient name or initials<input className="mt-1 w-full rounded border p-2 bg-background" value={label} maxLength={100} disabled={busy||!!checked} onChange={e=>setLabel(e.target.value)}/></label>
         <label className="block text-sm font-medium">Visit date (optional)<input type="date" className="mt-1 w-full rounded border p-2 bg-background" value={date} disabled={busy||!!checked} onChange={e=>setDate(e.target.value)}/></label>
         <label className="block text-sm font-medium">My questions / reason for visit<textarea className="mt-1 w-full rounded border p-2 bg-background" maxLength={600} value={questions} disabled={busy||!!checked} onChange={e=>setQuestions(e.target.value)} rows={3}/></label>
         {!documents.length&&<p>No reports in this profile.</p>}
-        <div className="max-h-72 overflow-auto space-y-2">{documents.filter(r=>r.patient_id===patient.id).map(r=><div key={r.id} className="border rounded p-3 break-words">
-          <label className="flex gap-3 items-start min-h-11 cursor-pointer"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={ids.includes(r.id)} disabled={busy||!!checked||(!ids.includes(r.id)&&ids.length>=MAX_VISIT_REPORTS)} onChange={e=>{setIds(old=>e.target.checked?[...old,r.id]:old.filter(id=>id!==r.id));setError("");}} aria-label={`Select ${r.filename} (uploaded ${uploadDate(r.uploaded_at)})`}/>
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="block text-sm">{r.filename}</strong><span className="text-xs text-muted-foreground">Uploaded: {uploadDate(r.uploaded_at)}</span></span></label>
-          <Link className="inline-flex items-center min-h-11 text-sm text-primary underline" aria-label={`Open original ${r.filename} (uploaded ${uploadDate(r.uploaded_at)})`} to={`/document/${r.id}`}>Open original report</Link>
+        <div className="max-h-72 overflow-auto space-y-2">{documents.filter(r=>r.patient_id===patient.id).map((r,index)=><div key={r.id} className="border rounded p-3 break-words">
+          <label className="flex gap-3 items-start min-h-11 cursor-pointer"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={ids.includes(r.id)} disabled={busy||!!checked||(!ids.includes(r.id)&&ids.length>=MAX_VISIT_REPORTS)} onChange={e=>{setIds(old=>e.target.checked?[...old,r.id]:old.filter(id=>id!==r.id));setError("");}} aria-label={`Select ${r.filename} (item ${index+1}, uploaded ${uploadDate(r.uploaded_at)})`} aria-describedby={r.description?.trim()?`visit-note-${r.id}`:undefined}/>
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="block text-sm">{index+1}. {r.filename}</strong><span className="text-xs text-muted-foreground">Uploaded: {uploadDate(r.uploaded_at)}</span></span></label>
+          {r.description?.trim()&&<p id={`visit-note-${r.id}`} className="text-sm text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]"><span className="font-medium">Saved description (not verified): </span>{r.description}</p>}
+          <Link className="inline-flex items-center min-h-11 text-sm text-primary underline" aria-label={`Open original ${r.filename} (item ${index+1}, uploaded ${uploadDate(r.uploaded_at)}) in a new tab`} aria-describedby={r.description?.trim()?`visit-note-${r.id}`:undefined} to={`/document/${r.id}`} target="_blank" rel="noopener noreferrer">Open original report (new tab)</Link>
+          {ids.includes(r.id)&&<label className="block text-sm font-medium">My label for the private index (optional, not verified)
+            <input className="mt-1 w-full rounded border p-2 bg-background" aria-label={`My label for item ${index+1}: ${r.filename}`} maxLength={MAX_PRINT_LABEL} value={printLabels[r.id]??""} disabled={busy||!!checked} placeholder="e.g. report date or short label" onChange={e=>setPrintLabels(old=>({...old,[r.id]:e.target.value}))}/>
+          </label>}
         </div>)}</div>
+        <p className="text-xs text-muted-foreground">Saved descriptions are not copied into the private index. Only report labels you type above are included. Check the original before entering a report date.</p>
         <p className="text-sm" aria-live="polite">{ids.length} of {MAX_VISIT_REPORTS} selected</p>
         {!checked&&<Button onClick={prepare} disabled={busy||!ids.length}>Check originals and preview</Button>}
         {busy&&<p role="status" className="text-sm flex gap-2"><Loader2 className="h-4 w-4 animate-spin"/>Checking access and selected reports…</p>}

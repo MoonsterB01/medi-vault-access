@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {makeVisitHtml, selectedReports, verifyVisitRows, uploadDate, canCheckOriginal, originalStatusLabel, MAX_CHECK_BYTES} from "../src/lib/visit-pack.ts";
+import {makeVisitHtml, selectedReports, verifyVisitRows, uploadDate, canCheckOriginal, originalStatusLabel, MAX_CHECK_BYTES, MAX_PRINT_LABEL, normalizePrintLabel} from "../src/lib/visit-pack.ts";
 const row = {id:"a",patient_id:"p",filename:"रिपोर्ट <script>alert('bad')</script>.pdf",file_path:"p/a.pdf",file_size:10,document_type:"lab_report",uploaded_at:"2026-12-24T23:00:00Z"};
 test("selection stays within exact patient and has bounded unique IDs",()=>{
  assert.deepEqual(selectedReports([row],["a"],"p"),[row]);
@@ -14,6 +14,7 @@ test("changed, removed or wrong patient rows fail closed",()=>{
  assert.throws(()=>verifyVisitRows([row],[]));
  assert.throws(()=>verifyVisitRows([row],[{...row,patient_id:"other"}]));
  assert.throws(()=>verifyVisitRows([row],[{...row,file_path:"p/b.pdf"}]));
+ assert.throws(()=>verifyVisitRows([{...row,description:"old"}],[{...row,description:"changed"}]));
 });
 test("index escapes HTML, keeps Unicode, explicitly labels uploads and missing originals",()=>{
  const out=makeVisitHtml("<img src='remote'>","2026-12-25","<script>oops</script>",[{report:row,status:"not_verified"}],"2026-12-25T07:00:00Z");
@@ -45,4 +46,18 @@ test("same-title reports keep selection order, distinct timestamps, and source i
  assert.ok(html.indexOf(uploadDate(second.uploaded_at))<html.indexOf(uploadDate(first.uploaded_at)));
  assert.ok(html.includes("index only, not the original files"));
  assert.ok(!html.includes("p/b.pdf"));assert.ok(!html.includes("p/a.pdf"));
+});
+
+test("identical upload labels remain distinguishable by explicit private print labels; saved descriptions stay screen-only",()=>{
+ const first={...row,filename:"Same.pdf",description:"Unverified sensitive note one",uploaded_at:"2026-11-01T08:00:01Z"};
+ const second={...first,id:"b",file_path:"p/b.pdf",description:"Unverified sensitive note two",uploaded_at:"2026-11-01T08:00:59Z"};
+ assert.equal(uploadDate(first.uploaded_at),uploadDate(second.uploaded_at));
+ const html=makeVisitHtml("QA","", "",[{report:first,status:"retrieved",printLabel:"  9 Nov <script>bad</script>  "},{report:second,status:"retrieved",printLabel:"23 Nov"}],"2026-12-25T07:00:00Z");
+ assert.ok(html.includes("My report label (not verified): 9 Nov &lt;script&gt;bad&lt;/script&gt;"));
+ assert.ok(html.includes("My report label (not verified): 23 Nov"));
+ assert.ok(!html.includes("Unverified sensitive note")); assert.ok(!html.includes("<script>")); assert.ok(!html.includes("p/b.pdf"));
+ const without=makeVisitHtml("QA","","",[{report:first,status:"retrieved"},{report:second,status:"not_verified",printLabel:"  "}],"2026-12-25T07:00:00Z");
+ assert.ok(!without.includes("My report label"));assert.ok(!without.includes("Unverified sensitive note"));
+ assert.equal(normalizePrintLabel("x".repeat(100)).length,MAX_PRINT_LABEL);
+ assert.equal(normalizePrintLabel("  "),"");
 });
