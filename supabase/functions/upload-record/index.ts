@@ -10,6 +10,9 @@ import {
   logStorageOperation,
   createErrorResponse
 } from "../_shared/diagnostics.ts";
+import {
+  validateMedicalRecordFileHeader,
+} from "../_shared/medical-file.ts";
 
 /**
  * @function serve
@@ -65,6 +68,13 @@ serve(async (req) => {
       return createErrorResponse(requestId, 400, 'missing_required_fields', 'file, patientId, recordType, and recordDate are required', origin);
     }
 
+    const headerBytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const fileValidation = validateMedicalRecordFileHeader(file.size, file.type, headerBytes);
+    if (!fileValidation.ok) {
+      return createErrorResponse(requestId, fileValidation.status, fileValidation.code, fileValidation.message, origin);
+    }
+    const { extension: fileExtension, mimeType: normalizedContentType } = fileValidation;
+
     // Get user info to check hospital
     const { data: userData, error: userError } = await supabase
       .from('users')
@@ -97,14 +107,13 @@ serve(async (req) => {
 
     // Generate unique filename
     const recordId = crypto.randomUUID();
-    const fileExtension = file.name.split('.').pop();
     const fileName = `${userData.hospital_id}/${patientId}/${recordId}.${fileExtension}`;
 
     // Upload file to storage
     const { data: uploadData, error: uploadError } = await supabase.storage
       .from('medical_records')
       .upload(fileName, file, {
-        contentType: file.type,
+        contentType: normalizedContentType,
         upsert: false,
       });
 

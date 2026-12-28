@@ -43,6 +43,7 @@ import {
   Download
 } from "lucide-react";
 import { format } from "date-fns";
+import { escapeCsvCell } from "@/lib/csv";
 
 interface BillingRecord {
   id: string;
@@ -223,9 +224,9 @@ export default function BillingHistory({ hospitalData }: { hospitalData: any }) 
     });
 
     const csvContent = [
-      headers.join(","),
-      ...rows.map((row) => row.join(",")),
-    ].join("\n");
+      headers.map(escapeCsvCell).join(","),
+      ...rows.map((row) => row.map(escapeCsvCell).join(",")),
+    ].join("\r\n");
 
     const blob = new Blob([csvContent], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);

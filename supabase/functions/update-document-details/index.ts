@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
 
     const { data: document, error: documentError } = await adminClient
       .from("documents")
-      .select("id, patient_id")
+      .select("id, patient_id, uploaded_by")
       .eq("id", documentId)
       .maybeSingle();
 
@@ -47,6 +47,15 @@ Deno.serve(async (req) => {
 
     if (!(await assertPatientPermission(adminClient, caller, document.patient_id, "upload"))) {
       return forbidden(corsHeaders);
+    }
+
+    if (!caller.isServiceRole && caller.userId !== document.uploaded_by) {
+      const { data: patientOwner } = await adminClient
+        .from("patients")
+        .select("created_by")
+        .eq("id", document.patient_id)
+        .maybeSingle();
+      if (patientOwner?.created_by !== caller.userId) return forbidden(corsHeaders);
     }
 
     const { error: updateError } = await adminClient

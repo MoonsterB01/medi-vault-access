@@ -2,3 +2,6 @@
 - [x] Align the About and How It Works pages with the same present-day product and future direction
 - [x] Verify the updated public pages on desktop and mobile, then close this task
 - [x] Health Passport tab (desktop, mobile, sidebar)
+- [ ] Decide whether medical web search stays available to guests; then apply the chosen access rule
+- [ ] Decide whether doctors may edit their own appointment capacity; then apply the chosen access rule
+- [ ] Add the Meta WhatsApp signing secret in Project Settings → Secrets to restore signed webhook intake

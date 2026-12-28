@@ -39,9 +39,9 @@ async function sendWhatsAppReply(to: string, message: string) {
       }
     );
     if (!res.ok) {
-      console.error("WhatsApp send error:", await res.text());
+      console.error("WhatsApp send failed:", res.status);
     } else {
-      console.log("WhatsApp reply sent to", to);
+      console.log("WhatsApp reply sent");
     }
   } catch (error) {
     console.error("Failed to send WhatsApp reply:", error);
@@ -252,7 +252,7 @@ serve(async (req: Request) => {
     // Fetch the document
     const { data: document, error: docError } = await supabaseClient
       .from('documents')
-      .select('extracted_text, ocr_extracted_text, filename, document_type, file_path, content_type, patient_id')
+      .select('extracted_text, ocr_extracted_text, filename, document_type, file_path, content_type, patient_id, uploaded_by')
       .eq('id', documentId)
       .single();
 
@@ -264,9 +264,20 @@ serve(async (req: Request) => {
       );
     }
 
-    // The owner and an active family member with view permission may request a retry.
-    if (!(await assertPatientPermission(supabaseClient, caller, document.patient_id, 'view'))) {
+    // Only the patient owner or the uploader with active upload permission may rerun processing.
+    if (!(await assertPatientPermission(supabaseClient, caller, document.patient_id, 'upload'))) {
       return forbidden(corsHeaders);
+    }
+
+    if (!caller.isServiceRole) {
+      const { data: patientOwner } = await supabaseClient
+        .from('patients')
+        .select('created_by')
+        .eq('id', document.patient_id)
+        .maybeSingle();
+      if (patientOwner?.created_by !== caller.userId && document.uploaded_by !== caller.userId) {
+        return forbidden(corsHeaders);
+      }
     }
 
     if (!isPatientStoragePath(document.file_path, document.patient_id)) {

@@ -85,7 +85,7 @@ const handler = async (req: Request): Promise<Response> => {
     file.type = validation.type;
     const documentType = uploadData.documentType || 'other';
 
-    console.log(JSON.stringify({ requestId, userId: user.id, step: 'fetching_patient_record' }));
+    console.log(JSON.stringify({ requestId, step: 'fetching_patient_record' }));
 
     const targetPatientId = patientId;
     const { data: patients, error: patientError } = targetPatientId
@@ -106,7 +106,7 @@ const handler = async (req: Request): Promise<Response> => {
     if (!(await assertPatientPermission(supabase, caller, patient.id, 'upload'))) {
       return createErrorResponse(requestId, 403, 'upload_not_allowed', 'You do not have upload permission for this patient.', origin);
     }
-    console.log(JSON.stringify({ requestId, patientId: patient.id, patientName: patient.name, step: 'patient_found' }));
+    console.log(JSON.stringify({ requestId, step: 'patient_found' }));
 
     if (fileHash) {
       const { data: isBlocked, error: hashError } = await supabase.rpc('is_file_blocked', { hash_input: fileHash });
@@ -246,7 +246,7 @@ const handler = async (req: Request): Promise<Response> => {
 
     // The validated bytes and server-computed hash are used for storage.
     const filePath = `${patient.id}/${crypto.randomUUID()}-${file.name}`;
-    console.log(JSON.stringify({ requestId, step: 'uploading_to_storage', filePath }));
+    console.log(JSON.stringify({ requestId, step: 'uploading_to_storage' }));
 
     const { data: uploadResult, error: uploadError } = await supabase.storage
       .from('medical-documents')
@@ -263,7 +263,7 @@ const handler = async (req: Request): Promise<Response> => {
       return createErrorResponse(requestId, 500, 'storage_upload_failed', uploadError.message, origin);
     }
     
-    console.log(JSON.stringify({ requestId, step: 'storage_upload_success', path: uploadResult.path }));
+    console.log(JSON.stringify({ requestId, step: 'storage_upload_success' }));
 
     // Determine verification status based on analysis
     let verificationStatus = 'unverified';

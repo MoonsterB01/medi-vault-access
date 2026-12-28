@@ -132,11 +132,7 @@ async function sendNotification({ to, patientName, recordType, severity, recipie
   severity: string;
   recipientName: string;
 }) {
-  // Here you would integrate with your email service (like Resend)
-  // For demonstration, we'll just log the notification
-  console.log(`Email notification to ${to}:`);
-  console.log(`Subject: New Medical Record for ${patientName}`);
-  console.log(`Body: Hi ${recipientName}, a new ${recordType} record (${severity} priority) has been uploaded for ${patientName}.`);
+  // Notification providers can be configured here; never log contact or record details.
   
   // Example integration with Resend (uncomment and configure as needed):
   /*
@@ -175,9 +171,7 @@ async function sendSMSNotification({ to, patientName, recordType, severity }: {
   recordType: string;
   severity: string;
 }) {
-  // Here you would integrate with SMS service (like Twilio)
-  console.log(`SMS notification to ${to}:`);
-  console.log(`Message: New ${recordType} record (${severity}) uploaded for ${patientName}. Check your medical portal for details.`);
+  // Notification providers can be configured here; never log contact or record details.
   
   // Example integration with Twilio (uncomment and configure as needed):
   /*

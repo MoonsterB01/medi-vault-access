@@ -1,5 +1,12 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
+import { z } from 'npm:zod@^4.1.11';
+import { isPurchasablePlan } from './purchase-plan.ts';
+
+const orderRequestSchema = z.object({
+  planId: z.string().uuid(),
+  billingCycle: z.enum(['monthly', 'yearly']),
+}).strict();
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,11 +19,16 @@ serve(async (req) => {
   }
 
   try {
-    const { planId, billingCycle } = await req.json();
+    const parsed = orderRequestSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ error: 'Choose a valid plan and billing cycle.' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { planId, billingCycle } = parsed.data;
     
     // Get authorization header
     const authHeader = req.headers.get('Authorization');
-    console.log('Auth header present:', !!authHeader);
     
     if (!authHeader) {
       console.error('No authorization header found');
@@ -60,7 +72,6 @@ serve(async (req) => {
       );
     }
     
-    console.log('User authenticated:', user.id);
     
     // Create client for database operations
     const supabase = createClient(
@@ -73,9 +84,15 @@ serve(async (req) => {
       .from('subscription_plans')
       .select('*')
       .eq('id', planId)
-      .single();
+      .eq('is_active', true)
+      .maybeSingle();
 
     if (planError) throw planError;
+    if (!isPurchasablePlan(plan)) {
+      return new Response(JSON.stringify({ error: 'This plan is not available for purchase.' }), {
+        status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     const amount = billingCycle === 'yearly' ? plan.yearly_price : plan.monthly_price;
     // Amount is already stored in paise in the database, no need to multiply

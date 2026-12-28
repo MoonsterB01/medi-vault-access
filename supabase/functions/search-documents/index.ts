@@ -90,7 +90,6 @@ const handler = async (req: Request): Promise<Response> => {
       );
     }
 
-    console.log('Searching documents for user:', user.id, 'with filters:', { patientId, query, documentType, tags });
 
     // Get user's accessible patient IDs (patients they created)
     const { data: patients, error: accessError } = await supabase
@@ -110,7 +109,6 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     const accessiblePatientIds = patients?.map(p => p.id) || [];
-    console.log('User has access to patients:', accessiblePatientIds);
 
     if (accessiblePatientIds.length === 0) {
       return new Response(

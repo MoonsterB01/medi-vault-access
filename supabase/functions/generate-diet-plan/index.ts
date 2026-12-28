@@ -99,7 +99,7 @@ serve(async (req) => {
     // Build comprehensive prompt
     const prompt = buildDietPlanPrompt(profile, patientSummary, patientAllergies);
 
-    console.log('Generating diet plan for patient:', patientId);
+    console.log('Generating personalized diet plan');
 
     // Call Lovable AI Gateway
     const aiResponse = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
@@ -173,8 +173,7 @@ serve(async (req) => {
       }
       dietPlan = JSON.parse(cleanContent.trim());
     } catch (parseError) {
-      console.error('Failed to parse diet plan:', parseError);
-      console.log('Raw content:', generatedContent);
+      console.error('Failed to parse generated diet plan');
       return new Response(JSON.stringify({ error: 'Failed to parse generated diet plan' }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

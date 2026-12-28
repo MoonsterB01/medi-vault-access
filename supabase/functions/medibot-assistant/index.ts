@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { assistantRequestSchema } from "./request-validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -52,7 +53,14 @@ serve(async (req) => {
   }
 
   try {
-    const { messages } = await req.json();
+    const parsed = assistantRequestSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ error: "Invalid chat request" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const { messages } = parsed.data;
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
 
     if (!LOVABLE_API_KEY) {
@@ -101,9 +109,9 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
     });
   } catch (error) {
-    console.error("Error in medibot-assistant:", error);
+    console.error("MediVault Assistant request failed");
     return new Response(
-      JSON.stringify({ error: error.message }),
+      JSON.stringify({ error: "Assistant request failed" }),
       {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

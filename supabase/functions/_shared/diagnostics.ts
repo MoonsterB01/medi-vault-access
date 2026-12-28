@@ -11,20 +11,11 @@ export function maskHeaderValue(name: string, value: string | null): string | nu
 }
 
 export function logRequest(requestId: string, req: Request) {
-  const headersObj: Record<string, string | null> = {};
-  for (const [k, v] of req.headers) {
-    headersObj[k] = maskHeaderValue(k, v);
-  }
-
   console.log(JSON.stringify({
     requestId,
     ts: new Date().toISOString(),
     method: req.method,
     url: new URL(req.url).pathname,
-    query: new URL(req.url).search,
-    headers: headersObj,
-    userAgent: req.headers.get('user-agent') || null,
-    ip: req.headers.get('x-forwarded-for') || null,
     contentLength: req.headers.get('content-length') || 'unknown'
   }));
 }
@@ -110,7 +101,7 @@ export function logStorageOperation(requestId: string, bucket: string, operation
     storageOperation: {
       bucket,
       operation,
-      path,
+      path: path ? '[redacted]' : null,
       error: error ? error.message : null,
       success,
       timestamp: new Date().toISOString()

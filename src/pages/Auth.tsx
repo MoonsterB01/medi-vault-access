@@ -12,6 +12,7 @@ import { z } from "zod";
 import logo from "@/assets/logo.png";
 import PublicLayout from "@/components/PublicLayout";
 import SEO from "@/components/SEO";
+import { sanitizeNextPath } from "@/lib/safe-redirect";
 
 const signInSchema = z.object({
   email: z.string().trim().email({ message: "Please enter a valid email address" }).max(255),
@@ -43,7 +44,7 @@ export default function Auth() {
 
   // Same-origin relative path to return to after auth (e.g. the OAuth consent screen).
   const nextParam = new URLSearchParams(window.location.search).get("next");
-  const nextPath = nextParam && /^\/(?!\/)/.test(nextParam) ? nextParam : null;
+  const nextPath = sanitizeNextPath(nextParam, window.location.origin);
 
 
   const handleSignUp = async (e: React.FormEvent) => {

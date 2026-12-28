@@ -1,4 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { z } from "npm:zod@^4.1.11";
+
+const requestSchema = z.object({ query: z.string().trim().min(1).max(2000) }).strict();
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,14 +14,14 @@ serve(async (req) => {
   }
 
   try {
-    const { query } = await req.json();
-
-    if (!query) {
+    const parsed = requestSchema.safeParse(await req.json());
+    if (!parsed.success) {
       return new Response(
-        JSON.stringify({ success: false, error: 'Query is required' }),
+        JSON.stringify({ success: false, error: 'Enter a search question under 2,000 characters.' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
+    const { query } = parsed.data;
 
     const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
     if (!LOVABLE_API_KEY) {
@@ -28,8 +31,6 @@ serve(async (req) => {
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
-
-    console.log('Web search query:', query);
 
     // Use Lovable AI with a web-search oriented prompt
     const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
@@ -101,10 +102,9 @@ Format your response clearly with:
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
-    console.error('Error in web search:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Failed to search';
+    console.error('Web search request failed');
     return new Response(
-      JSON.stringify({ success: false, error: errorMessage }),
+      JSON.stringify({ success: false, error: 'Failed to search. Please try again.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

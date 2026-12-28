@@ -1,36 +1,18 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { parseWhatsAppLinkCode } from "./link-code.ts";
+import { verifyWhatsAppSignature } from "./signature.ts";
+import {
+  getMedicalFileExtension,
+  isSupportedMedicalFile,
+  MAX_WHATSAPP_MEDIA_BYTES,
+  readResponseWithinLimit,
+} from "../_shared/medical-file.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, x-hub-signature-256",
 };
-
-// Compute HMAC-SHA256 of payload using key, return hex string
-async function hmacSha256Hex(key: string, payload: string): Promise<string> {
-  const enc = new TextEncoder();
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(key),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sigBuf = await crypto.subtle.sign("HMAC", cryptoKey, enc.encode(payload));
-  return Array.from(new Uint8Array(sigBuf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-// Constant-time hex string comparison
-function timingSafeEqualHex(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 
 // Helper to send WhatsApp text reply
 async function sendWhatsAppReply(to: string, message: string) {
@@ -61,10 +43,9 @@ async function sendWhatsAppReply(to: string, message: string) {
     );
 
     if (!res.ok) {
-      const err = await res.text();
-      console.error("WhatsApp send error:", err);
+      console.error("WhatsApp send failed:", res.status);
     } else {
-      console.log("WhatsApp reply sent to", to);
+      console.log("WhatsApp reply sent");
     }
   } catch (error) {
     console.error("Failed to send WhatsApp reply:", error);
@@ -86,7 +67,15 @@ async function downloadWhatsAppMedia(mediaId: string): Promise<{ data: Uint8Arra
       return null;
     }
     const metaData = await metaRes.json();
-    console.log("Media metadata received, URL:", metaData.url ? "present" : "missing");
+    const mimeType = typeof metaData.mime_type === "string" ? metaData.mime_type.toLowerCase().split(";")[0].trim() : "";
+    const reportedSize = metaData.file_size == null ? null : Number(metaData.file_size);
+    if (
+      !metaData.url || !getMedicalFileExtension(mimeType) ||
+      (reportedSize !== null && (!Number.isSafeInteger(reportedSize) || reportedSize <= 0 || reportedSize > MAX_WHATSAPP_MEDIA_BYTES))
+    ) {
+      console.warn("WhatsApp media rejected by type or reported size");
+      return null;
+    }
 
     const mediaRes = await fetch(metaData.url, {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -96,25 +85,16 @@ async function downloadWhatsAppMedia(mediaId: string): Promise<{ data: Uint8Arra
       return null;
     }
 
-    const data = new Uint8Array(await mediaRes.arrayBuffer());
-    console.log(`Media downloaded: ${data.length} bytes, type: ${metaData.mime_type}`);
-    return { data, mimeType: metaData.mime_type || "application/octet-stream" };
+    const data = await readResponseWithinLimit(mediaRes, MAX_WHATSAPP_MEDIA_BYTES);
+    if (!data || !isSupportedMedicalFile(data, mimeType)) {
+      console.warn("WhatsApp media rejected by content or download size");
+      return null;
+    }
+    return { data, mimeType };
   } catch (error) {
     console.error("Media download error:", error);
     return null;
   }
-}
-
-// Get file extension from mime type
-function getExtension(mimeType: string): string {
-  const map: Record<string, string> = {
-    "application/pdf": "pdf",
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
-  };
-  return map[mimeType] || "bin";
 }
 
 // Handle link command
@@ -187,7 +167,7 @@ async function handleTextMessage(supabaseAdmin: any, from: string, text: string)
   }
 
   try {
-    console.log(`[CHAT] Processing message from ${from}: "${text.substring(0, 50)}..."`);
+    console.log("[CHAT] Processing linked user's message");
 
     // Build context - fetch patient data
     const [patientData, documentsData, diagnosesData, medicationsData, labsData] = await Promise.all([
@@ -289,7 +269,7 @@ GUIDELINES:
       }
     }
   } catch (err) {
-    console.error("[CHAT] MediBot error:", err);
+    console.error("[CHAT] MediBot request failed");
     await sendWhatsAppReply(from, "🤖 I'm having trouble right now. Please try again later.");
   }
 }
@@ -322,7 +302,7 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
     return;
   }
 
-  const ext = getExtension(media.mimeType);
+  const ext = getMedicalFileExtension(media.mimeType)!;
   // Deduplication: check if a document with same filename and file_size already exists for this patient
   const finalFilename = fileName.includes(".") ? fileName : `${fileName}.${ext}`;
   const { data: existingDoc } = await supabaseAdmin
@@ -334,7 +314,7 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
     .maybeSingle();
 
   if (existingDoc) {
-    console.log(`[DEDUP] Duplicate detected: ${finalFilename} (${media.data.length} bytes). Skipping.`);
+    console.log("[DEDUP] Duplicate WhatsApp upload skipped");
     await sendWhatsAppReply(from, "ℹ️ This document has already been uploaded to your MediVault account. No duplicate was created.");
     return;
   }
@@ -375,7 +355,7 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
     return;
   }
 
-  console.log(`File uploaded to storage: ${storagePath}`);
+  console.log("WhatsApp file saved to private storage");
 
   // Create document record
   const { data: doc, error: docError } = await supabaseAdmin
@@ -401,13 +381,12 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
     return;
   }
 
-  console.log(`Document record created: ${doc.id}`);
   await releaseQuota();
 
   // DELEGATE processing to generate-document-summary (separate edge function)
   // This avoids memory limits since the webhook doesn't need to hold the file + base64
   try {
-    console.log(`[DELEGATE] Invoking generate-document-summary for doc ${doc.id}`);
+    console.log("[DELEGATE] Starting document analysis");
     const processRes = await fetch(
       `${Deno.env.get("SUPABASE_URL")}/functions/v1/generate-document-summary`,
       {
@@ -429,10 +408,10 @@ async function handleMediaMessage(supabaseAdmin: any, from: string, message: any
       await sendWhatsAppReply(from, "✅ Document saved! Analysis is taking longer than expected. Check your MediVault dashboard for updates.");
     } else {
       await processRes.text(); // consume body
-      console.log(`[DELEGATE] Processing completed for doc ${doc.id}`);
+      console.log("[DELEGATE] Document analysis request completed");
     }
   } catch (err) {
-    console.error(`[DELEGATE] Error invoking processing:`, err);
+      console.error("[DELEGATE] Document analysis request failed");
     await sendWhatsAppReply(from, "✅ Document saved! Analysis will be available shortly in your MediVault dashboard.");
   }
 }
@@ -462,21 +441,18 @@ Deno.serve(async (req) => {
   // ========== POST: Incoming Messages ==========
   if (req.method === "POST") {
     try {
-      // Read raw body for HMAC verification
-      const rawBody = await req.text();
-
-      // Verify Meta's X-Hub-Signature-256 if app secret configured
       const appSecret = Deno.env.get("WHATSAPP_APP_SECRET");
-      if (appSecret) {
-        const sigHeader = req.headers.get("x-hub-signature-256") || "";
-        const expectedHex = await hmacSha256Hex(appSecret, rawBody);
-        const provided = sigHeader.startsWith("sha256=") ? sigHeader.slice(7) : "";
-        if (!provided || !timingSafeEqualHex(provided, expectedHex)) {
-          console.warn("[WEBHOOK] Invalid X-Hub-Signature-256");
-          return new Response("Forbidden", { status: 403, headers: corsHeaders });
-        }
-      } else {
-        console.warn("[WEBHOOK] WHATSAPP_APP_SECRET not set — skipping signature verification. Set this secret to harden the webhook.");
+      if (!appSecret) {
+        console.error("[WEBHOOK] Required signature secret is not configured");
+        return new Response("Webhook unavailable", { status: 503, headers: corsHeaders });
+      }
+
+      // Read raw body only after confirming that signature verification is available.
+      const rawBody = await req.text();
+      const sigHeader = req.headers.get("x-hub-signature-256") || "";
+      if (!(await verifyWhatsAppSignature(appSecret, rawBody, sigHeader))) {
+        console.warn("[WEBHOOK] Invalid X-Hub-Signature-256");
+        return new Response("Forbidden", { status: 403, headers: corsHeaders });
       }
 
       const body = JSON.parse(rawBody);
@@ -502,7 +478,7 @@ Deno.serve(async (req) => {
         const from = message.from;
         const msgType = message.type;
 
-        console.log(`[WEBHOOK] Message from ${from}, type: ${msgType}`);
+        console.log(`[WEBHOOK] Received message type: ${msgType}`);
 
         if (msgType === "text") {
           const text = message.text?.body?.trim() || "";

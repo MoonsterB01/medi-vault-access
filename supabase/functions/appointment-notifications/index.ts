@@ -1,10 +1,19 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { z } from 'npm:zod@^4.1.11'
+import { authenticateRequest, assertPatientPermission } from '../_shared/auth.ts'
+import { canSendAppointmentNotification } from './authorization.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
+
+const notificationRequestSchema = z.object({
+  appointmentId: z.string().uuid(),
+  status: z.enum(['pending', 'confirmed', 'cancelled', 'rescheduled', 'completed']),
+  updatedBy: z.string().uuid().optional(),
+}).strict()
 
 /**
  * @function serve
@@ -17,48 +26,47 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
-  // Require either a valid user JWT or service-role bearer token
-  const authHeader = req.headers.get('Authorization') || req.headers.get('authorization');
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  let authorized = false;
-  if (token && token === serviceRoleKey) {
-    authorized = true;
-  } else if (token) {
-    const verifier = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? ''
-    );
-    const { data, error } = await verifier.auth.getUser(token);
-    if (!error && data?.user) authorized = true;
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
   }
-  if (!authorized) {
+
+  const caller = await authenticateRequest(req)
+  if (!caller) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
+  const actorId = caller.userId ?? ''
+  if (!caller.isServiceRole && !actorId) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
 
 
   try {
-    console.log('Appointment notifications function called');
-    
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     )
 
-    const requestBody = await req.json();
-    console.log('Request body:', requestBody);
-    
-    const { appointmentId, status, updatedBy } = requestBody;
-
-    if (!appointmentId || !status || !updatedBy) {
-      console.error('Missing required fields:', { appointmentId, status, updatedBy });
-      return new Response(
-        JSON.stringify({ error: 'Missing required fields: appointmentId, status, updatedBy' }),
-        { status: 400, headers: corsHeaders }
-      );
+    const parsedRequest = notificationRequestSchema.safeParse(await req.json())
+    if (!parsedRequest.success) {
+      return new Response(JSON.stringify({ error: 'Invalid notification request' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    const { appointmentId, status, updatedBy } = parsedRequest.data
+    if (!caller.isServiceRole && updatedBy && updatedBy !== actorId) {
+      return new Response(JSON.stringify({ error: 'Forbidden' }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
     }
 
     // Get appointment details first
@@ -69,22 +77,63 @@ serve(async (req) => {
       .maybeSingle();
 
     if (appointmentError) {
-      console.error('Error fetching appointment:', appointmentError);
+      console.error('Could not fetch appointment for notification')
       return new Response(
-        JSON.stringify({ error: 'Database error fetching appointment', details: appointmentError.message }),
+        JSON.stringify({ error: 'Could not process appointment notification' }),
         { status: 500, headers: corsHeaders }
       );
     }
 
     if (!appointment) {
-      console.error('Appointment not found for ID:', appointmentId);
       return new Response(
         JSON.stringify({ error: 'Appointment not found' }),
         { status: 404, headers: corsHeaders }
       );
     }
 
-    console.log('Found appointment:', appointment);
+    if (!caller.isServiceRole) {
+      const [doctorResult, rolesResult, actorResult] = await Promise.all([
+        supabaseClient.from('doctors').select('user_id, hospital_affiliations').eq('id', appointment.doctor_id).maybeSingle(),
+        supabaseClient.from('user_roles').select('role').eq('user_id', actorId).eq('is_active', true),
+        supabaseClient.from('users').select('hospital_id').eq('id', actorId).maybeSingle(),
+      ])
+      if (doctorResult.error || rolesResult.error || actorResult.error) {
+        return new Response(JSON.stringify({ error: 'Could not verify appointment access' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const roles = new Set((rolesResult.data ?? []).map((row: any) => row.role))
+      const doctor = doctorResult.data
+      const isDoctor = doctor?.user_id === actorId
+      const isAdmin = roles.has('admin')
+      const isHospitalStaff = roles.has('hospital_staff') && Boolean(actorResult.data?.hospital_id) &&
+        (doctor?.hospital_affiliations ?? []).includes(actorResult.data?.hospital_id)
+      const hasAppointmentPermission = await assertPatientPermission(
+        supabaseClient,
+        caller,
+        appointment.patient_id,
+        'appointments',
+      )
+
+      if (!canSendAppointmentNotification({
+        isServiceRole: false,
+        hasAppointmentPermission,
+        isDoctor,
+        isHospitalStaff,
+        isAdmin,
+        status,
+      })) {
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      if (appointment.status !== status) {
+        return new Response(JSON.stringify({ error: 'Appointment status does not match the saved record' }), {
+          status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+    }
 
     // Get patient details separately
     const { data: patient, error: patientError} = await supabaseClient
@@ -94,7 +143,7 @@ serve(async (req) => {
       .maybeSingle();
 
     if (patientError) {
-      console.error('Error fetching patient:', patientError);
+      console.error('Could not fetch patient for appointment notification')
     }
 
     // Get doctor details separately
@@ -110,7 +159,7 @@ serve(async (req) => {
       .maybeSingle();
 
     if (doctorError) {
-      console.error('Error fetching doctor:', doctorError);
+      console.error('Could not fetch doctor for appointment notification')
     }
 
     // Construct appointment object with related data
@@ -122,7 +171,6 @@ serve(async (req) => {
 
     // Notify only the patient creator
     if (!patient || !patient.created_by) {
-      console.log('Patient or creator not found');
       return new Response(
         JSON.stringify({ success: false, message: 'Patient creator not found' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 404 }
@@ -136,27 +184,15 @@ serve(async (req) => {
       .single();
 
     if (creatorError) {
-      console.error('Error fetching creator:', creatorError);
+      console.error('Could not fetch notification recipient')
       return new Response(
         JSON.stringify({ error: 'Database error fetching creator', details: creatorError.message }),
         { status: 500, headers: corsHeaders }
       );
     }
 
-    console.log('Creator data:', creatorUser);
-
     const notifications = [];
     const doctorName = appointmentWithDetails.doctors?.users?.name || appointmentWithDetails.doctors?.doctor_id || 'Doctor';
-
-    console.log('Processing appointment notification:', {
-      appointmentId,
-      status,
-      updatedBy,
-      appointmentFound: !!appointmentWithDetails,
-      patientName: appointmentWithDetails?.patients?.name,
-      doctorName,
-      creatorFound: !!creatorUser
-    });
 
     // Create notification for patient creator
     if (creatorUser) {
@@ -179,7 +215,6 @@ serve(async (req) => {
 
     // Use the unified notification creation function
     if (notifications.length > 0) {
-      console.log('Creating notifications using unified function:', notifications);
       const results = [];
       
       for (const notification of notifications) {
@@ -206,7 +241,7 @@ serve(async (req) => {
       
       console.log(`Successfully created ${successCount} notifications, ${errorCount} errors`);
     } else {
-      console.log('No notifications to create - no family access found');
+      console.log('No appointment notifications were required');
     }
 
     return new Response(
@@ -219,9 +254,9 @@ serve(async (req) => {
     );
 
   } catch (error: any) {
-    console.error('Error in appointment-notifications function:', error);
+    console.error('Appointment notification request failed');
     return new Response(
-      JSON.stringify({ error: 'Internal server error', details: error?.message || 'Unknown error' }),
+      JSON.stringify({ error: 'Internal server error' }),
       { status: 500, headers: corsHeaders }
     );
   }

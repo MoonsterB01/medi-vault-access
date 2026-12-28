@@ -64,13 +64,14 @@ const handler = async (req: Request): Promise<Response> => {
             });
         }
 
-        // Verify user has access to this patient
-        const { data: hasAccess, error: accessError } = await supabase.rpc(
-            'user_can_access_patient_files',
-            { user_id_param: user.id, patient_id_param: patientId }
-        );
+        // Hiding changes shared patient-derived data, so only the patient owner may do it.
+        const { data: patient, error: patientError } = await supabase
+            .from('patients')
+            .select('created_by')
+            .eq('id', patientId)
+            .maybeSingle();
 
-        if (accessError || !hasAccess) {
+        if (patientError || patient?.created_by !== user.id) {
             return new Response(JSON.stringify({ error: 'Access denied' }), {
                 status: 403,
                 headers: { 'Content-Type': 'application/json', ...corsHeaders },

@@ -26,12 +26,10 @@ serve(async (req) => {
     )
 
     const requestBody = await req.json();
-    console.log('Request body:', requestBody);
-    
     const { documentId, patientId, uploadedBy, filename, documentType } = requestBody;
 
     if (!documentId || !patientId || !uploadedBy) {
-      console.error('Missing required fields:', { documentId, patientId, uploadedBy });
+      console.error('Upload notification request is missing required fields');
       return new Response(
         JSON.stringify({ error: 'Missing required fields: documentId, patientId, uploadedBy' }),
         { status: 400, headers: corsHeaders }
@@ -46,7 +44,7 @@ serve(async (req) => {
       .maybeSingle();
 
     if (patientError) {
-      console.error('Error fetching patient:', patientError);
+      console.error('Could not fetch patient for upload notification');
       return new Response(
         JSON.stringify({ error: 'Database error fetching patient', details: patientError.message }),
         { status: 500, headers: corsHeaders }
@@ -54,7 +52,7 @@ serve(async (req) => {
     }
 
     if (!patient) {
-      console.error('Patient not found for ID:', patientId);
+      console.error('Patient not found for upload notification');
       return new Response(
         JSON.stringify({ error: 'Patient not found' }),
         { status: 404, headers: corsHeaders }
@@ -69,7 +67,7 @@ serve(async (req) => {
       .maybeSingle();
 
     if (uploaderError) {
-      console.error('Error fetching uploader:', uploaderError);
+      console.error('Could not fetch uploader for upload notification');
     }
 
     const uploaderName = uploader?.name || 'Someone';
