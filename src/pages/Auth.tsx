@@ -1,3 +1,4 @@
+import { validDob } from "@/lib/patient-dob";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +25,7 @@ const signUpSchema = z.object({
   email: z.string().trim().email({ message: "Please enter a valid email address" }).max(255),
   password: z.string().min(8, { message: "Password must be at least 8 characters" }).max(128).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/),
   gender: z.string().min(1, { message: "Please select your gender" }),
-  dob: z.string().min(1, { message: "Please enter your date of birth" }),
+  dob: z.string().refine(value => validDob(value), { message: "Please enter a valid date of birth" }),
 });
 
 export default function Auth() {

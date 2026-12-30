@@ -1,3 +1,4 @@
+import { dobLabel } from "@/lib/patient-dob";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
@@ -45,7 +46,7 @@ interface Appointment {
 interface Patient {
   id: string;
   name: string;
-  dob: string;
+  dob: string | null;
   gender: string;
   primary_contact: string;
   last_visit_date?: string;
@@ -291,7 +292,7 @@ const DoctorDashboard = ({ user }: DoctorDashboardProps = {}) => {
                         <div className="space-y-2 text-sm">
                           <div>
                             <p className="text-muted-foreground">DOB</p>
-                            <p>{format(new Date(patient.dob), 'MMM dd, yyyy')}</p>
+                            <p>{dobLabel(patient.dob)}</p>
                           </div>
                           <div>
                             <p className="text-muted-foreground">Appointments</p>

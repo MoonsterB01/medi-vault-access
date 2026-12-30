@@ -1,3 +1,4 @@
+import { ageLabel } from "@/lib/patient-dob";
 import { AlertTriangle, Droplet, FileText, HeartPulse, Phone, Pill, Printer, Stethoscope, User } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,16 +19,6 @@ const fmt = (d?: string) => {
   const date = new Date(d);
   return isNaN(date.getTime()) ? d : date.toLocaleDateString("en-IN", IST);
 };
-
-export function ageFromDob(dob?: string): number | null {
-  if (!dob) return null;
-  const b = new Date(dob);
-  if (isNaN(b.getTime())) return null;
-  const n = new Date();
-  let a = n.getFullYear() - b.getFullYear();
-  if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--;
-  return a;
-}
 
 function toList(value: unknown): string[] {
   if (!value) return [];
@@ -63,7 +54,6 @@ export function HealthPassport({ patient, summary, isLoading, summaryError }: He
   );
 
   const allergies = toList(patient.allergies);
-  const age = ageFromDob(patient.dob);
   const emergency = patient.emergency_contact as { name?: string; phone?: string; relation?: string } | null;
 
   // Only conditions the analyser classified as confirmed diagnoses, and not hidden by the user.
@@ -92,7 +82,7 @@ export function HealthPassport({ patient, summary, isLoading, summaryError }: He
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Age / Gender</p>
-            <p className="font-semibold">{age !== null ? `${age} yrs` : "—"} · {patient.gender || "—"}</p>
+            <p className="font-semibold">{ageLabel(patient.dob)} · {patient.gender || "—"}</p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground"><Droplet className="mr-1 inline h-3 w-3" />Blood group</p>

@@ -1,3 +1,4 @@
+import { dobLabel } from "@/lib/patient-dob";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,9 +18,10 @@ interface PatientSummaryProps {
   isLoading: boolean;
   error: Error | null;
   onRefresh?: () => Promise<void>;
+  canEdit?: boolean;
 }
 
-const PatientSummary = ({ summary, isLoading, error, onRefresh }: PatientSummaryProps) => {
+const PatientSummary = ({ summary, isLoading, error, onRefresh, canEdit = true }: PatientSummaryProps) => {
   const { toast } = useToast();
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -249,7 +251,7 @@ const PatientSummary = ({ summary, isLoading, error, onRefresh }: PatientSummary
         <Card className="transition-all hover:shadow-md w-full animate-fade-in animate-delay-200">
           <CardHeader className="pb-3 flex flex-row items-center justify-between">
             <CardTitle className="text-sm md:text-base">Patient Info</CardTitle>
-            <Button
+            {canEdit && <Button
               variant="ghost"
               size="sm"
               onClick={() => setIsEditDialogOpen(true)}
@@ -257,7 +259,7 @@ const PatientSummary = ({ summary, isLoading, error, onRefresh }: PatientSummary
             >
               <Pencil className="h-4 w-4 mr-1" />
               <span className="hidden sm:inline">Edit</span>
-            </Button>
+            </Button>}
           </CardHeader>
           <CardContent className="text-sm pt-0">
             <div className="grid grid-cols-3 gap-2 md:gap-3">
@@ -267,7 +269,7 @@ const PatientSummary = ({ summary, isLoading, error, onRefresh }: PatientSummary
               </div>
               <div className="min-w-0">
                 <p className="text-muted-foreground text-xs">DOB</p>
-                <p className="font-medium text-xs md:text-sm truncate">{summary.patientInfo.dob || 'N/A'}</p>
+                <p className="font-medium text-xs md:text-sm truncate">{dobLabel(summary.patientInfo.dob)}</p>
               </div>
               <div className="min-w-0">
                 <p className="text-muted-foreground text-xs">Gender</p>
@@ -280,7 +282,7 @@ const PatientSummary = ({ summary, isLoading, error, onRefresh }: PatientSummary
 
       {/* Edit Patient Info Dialog */}
       <EditPatientInfoDialog
-        isOpen={isEditDialogOpen}
+        isOpen={canEdit && isEditDialogOpen}
         onClose={() => setIsEditDialogOpen(false)}
         patientData={summary?.patientInfo}
         patientId={summary?.patientId || ""}

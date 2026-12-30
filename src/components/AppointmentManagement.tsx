@@ -24,7 +24,7 @@ interface Appointment {
   doctor_notes: string;
   patients: {
     name: string;
-    dob: string;
+    dob: string | null;
     gender: string;
     primary_contact: string;
   };

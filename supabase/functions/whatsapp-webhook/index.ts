@@ -1,3 +1,4 @@
+import { ageFromDob } from "../_shared/patient-dob.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { parseWhatsAppLinkCode } from "./link-code.ts";
 import { verifyWhatsAppSignature } from "./signature.ts";
@@ -184,7 +185,7 @@ async function handleTextMessage(supabaseAdmin: any, from: string, text: string)
     const medications = medicationsData.data || [];
     const labs = labsData.data || [];
 
-    let medicalContext = `PATIENT: ${patient?.name || "Unknown"}, Age: ${patient?.dob ? new Date().getFullYear() - new Date(patient.dob).getFullYear() : "?"}, Gender: ${patient?.gender || "?"}, Blood Group: ${patient?.blood_group || "?"}\n`;
+    let medicalContext = `PATIENT: ${patient?.name || "Unknown"}, Age: ${ageFromDob(patient?.dob) ?? "?"}, Gender: ${patient?.gender || "?"}, Blood Group: ${patient?.blood_group || "?"}\n`;
 
     if (documents.length > 0) {
       medicalContext += `\nDOCUMENTS (${documents.length}):\n`;

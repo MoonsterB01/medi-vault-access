@@ -1,3 +1,4 @@
+import { dobLabel } from "@/lib/patient-dob";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -157,7 +158,7 @@ export default function HospitalDashboard({ user }: HospitalDashboardProps = {})
                   <SelectContent>
                     {patients.map((patient) => (
                       <SelectItem key={patient.id} value={patient.id}>
-                        {patient.name} - DOB: {patient.dob}
+                        {patient.name} - DOB: {dobLabel(patient.dob)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -251,7 +252,7 @@ export default function HospitalDashboard({ user }: HospitalDashboardProps = {})
                 <div key={patient.id} className="flex items-center justify-between p-4 border rounded-lg">
                   <div>
                     <h3 className="font-semibold">{patient.name}</h3>
-                    <p className="text-sm text-muted-foreground">DOB: {patient.dob}</p>
+                    <p className="text-sm text-muted-foreground">DOB: {dobLabel(patient.dob)}</p>
                     <p className="text-sm text-muted-foreground">Contact: {patient.primary_contact}</p>
                   </div>
                 </div>

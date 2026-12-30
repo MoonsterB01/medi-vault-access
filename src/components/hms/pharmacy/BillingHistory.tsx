@@ -60,7 +60,7 @@ interface BillingRecord {
     shareable_id: string;
     name: string;
     primary_contact: string;
-    dob: string;
+    dob: string | null;
   };
 }
 

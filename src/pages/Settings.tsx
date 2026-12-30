@@ -1,3 +1,4 @@
+import { validDob, todayDate } from "@/lib/patient-dob";
 import { useState, useEffect, useRef } from "react";
 import OwnedOriginalsExport from "@/components/OwnedOriginalsExport";
 import { getWhatsAppBusinessNumber, buildWhatsAppDeepLink } from "@/lib/whatsappConfig";
@@ -125,8 +126,10 @@ export default function Settings({ user }: SettingsProps) {
   };
 
   const handleSaveProfile = async () => {
-    if (!patientData?.id) return;
-    
+    if (!patientData?.id || patientData.created_by !== user?.id) return;
+    if (formData.dob && !validDob(formData.dob)) {
+      toast({ title: "Enter a valid birth date", variant: "destructive" }); return;
+    }
     setLoading(true);
     try {
       const { error } = await supabase
@@ -134,12 +137,13 @@ export default function Settings({ user }: SettingsProps) {
         .update({
           name: formData.name,
           primary_contact: formData.email,
-          dob: formData.dob,
+          ...(formData.dob ? { dob: formData.dob } : {}),
         })
-        .eq('id', patientData.id);
+        .eq('id', patientData.id).eq('created_by', user.id).select('id').single();
 
       if (error) throw error;
 
+      await fetchPatientData();
       toast({
         title: "Profile Updated",
         description: "Your profile has been saved successfully.",
@@ -503,11 +507,13 @@ export default function Settings({ user }: SettingsProps) {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="dob">Date of Birth</Label>
+                      <Label htmlFor="dob">Date of Birth (if known)</Label>
+                      <p className="text-xs text-muted-foreground">Leave blank to keep any saved date unchanged.</p>
                       <Input
                         id="dob"
                         type="date"
                         value={formData.dob}
+                        max={todayDate()}
                         onChange={(e) => setFormData(prev => ({ ...prev, dob: e.target.value }))}
                       />
                     </div>

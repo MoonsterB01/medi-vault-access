@@ -87,7 +87,7 @@ export function EditPatientInfoDialog({
         .from("patients")
         .update({
           name: data.name,
-          dob: data.dob,
+          ...(data.dob ? { dob: data.dob } : {}),
           gender: data.gender,
           primary_contact: data.primary_contact,
           blood_group: data.blood_group || null,
@@ -155,7 +155,7 @@ export function EditPatientInfoDialog({
                 name="dob"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Date of Birth *</FormLabel>
+                    <FormLabel>Date of Birth (if known)</FormLabel>
                     <FormControl>
                       <Input type="date" {...field} />
                     </FormControl>

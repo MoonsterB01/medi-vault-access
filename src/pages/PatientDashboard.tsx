@@ -1,3 +1,4 @@
+import { dobLabel, validDob } from "@/lib/patient-dob";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { patientProfileKey, onlyPatientRows } from "@/lib/patient-profile-scope";
 import { resolvePatientProfile, verifyFamilyView } from "@/lib/resolve-patient-profile";
@@ -96,7 +97,7 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
   const canManageActivePatientAppointments = !isFamilyMode || grant?.appointments === true;
 
   useEffect(() => {
-    if (patientData) {
+    if (patientData && !isFamilyMode) {
       const fields = [];
       
       if (!patientData.blood_group) {
@@ -130,11 +131,11 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
       }
       
       setMissingFields(fields);
-      if (fields.length > 0 && (!patientData.name || !patientData.dob || !patientData.gender)) {
+      if (fields.length > 0 && (!patientData.name || !patientData.gender)) {
         setMissingInfoDialogOpen(true);
       }
     }
-  }, [patientData]);
+  }, [patientData, isFamilyMode]);
 
   useEffect(() => {
     const hash = location.hash.replace('#', '');
@@ -355,7 +356,8 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
                   <CardHeader><CardTitle>Patient Information</CardTitle></CardHeader>
                   <CardContent className="text-sm space-y-1">
                     <p><strong>Name:</strong> {patientData.name}</p>
-                    <p><strong>DOB:</strong> {patientData.dob}</p>
+                    <p><strong>DOB:</strong> {dobLabel(patientData.dob)}</p>
+                    {!isFamilyMode && !validDob(patientData.dob) && <Button variant="link" className="px-0" onClick={() => navigate('/settings')}>Add birth date (optional)</Button>}
                     <p><strong>Gender:</strong> {patientData.gender}</p>
                   </CardContent>
                 </Card>

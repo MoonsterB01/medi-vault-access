@@ -1,3 +1,4 @@
+import { dobLabel, validDob } from "@/lib/patient-dob";
 import { useState } from "react";
 import { User, Copy, ChevronDown, ChevronUp, Clock, MoreVertical, LogOut, CreditCard, CalendarPlus, Settings, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -117,13 +118,16 @@ export function MobileHeader({ patientData, user, subscription }: MobileHeaderPr
         </div>
       </div>
 
+      {patientData?.created_by === user?.id && patientData?.hospital_id == null && !validDob(patientData?.dob) && (
+        <button className="text-xs underline px-4 pb-2 text-primary" onClick={() => navigate('/settings')}>Add birth date (optional)</button>
+      )}
       {/* Expandable info section */}
       {expanded && (
         <div className="px-4 pb-4 space-y-3 border-t border-border bg-muted/30">
           <div className="pt-3 grid grid-cols-2 gap-2 text-xs">
             <div>
               <span className="text-muted-foreground">DOB:</span>
-              <span className="ml-1 font-medium">{patientData?.dob || 'N/A'}</span>
+              <span className="ml-1 font-medium">{dobLabel(patientData?.dob)}</span>
             </div>
             <div>
               <span className="text-muted-foreground">Gender:</span>

@@ -75,7 +75,7 @@ function ScopedPatientDetails({ userId, linkedId }: { userId: string; linkedId: 
         <Button onClick={() => setRetry(n => n + 1)}>Retry selected profile</Button>
         {linkedId && <Button variant="outline" onClick={switchToOwnAccount}>Switch back to my account</Button>}
       </div> : !patientId ? <p role="status">Loading selected profile…</p> :
-        <PatientSummary summary={summary} isLoading={isLoading} error={error} onRefresh={async () => { refresh(); setRetry(n => n + 1); }} />}
+        <PatientSummary canEdit={!linkedId} summary={summary} isLoading={isLoading} error={error} onRefresh={async () => { refresh(); setRetry(n => n + 1); }} />}
     </div>
   );
 }

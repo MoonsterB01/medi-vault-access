@@ -2,7 +2,7 @@ export interface PatientSummary {
   patientId: string;
   patientInfo?: {
     name?: string;
-    dob?: string;
+    dob?: string | null;
     gender?: string;
   };
   generatedAt: string;

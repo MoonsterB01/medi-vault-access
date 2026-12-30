@@ -6,9 +6,9 @@ import vm from 'node:vm';
 const raw=readFileSync(new URL('../supabase/functions/generate-patient-summary/index.ts',import.meta.url),'utf8').replace(/^import[^\n]+\n/gm,'');
 const js=stripTypeScriptTypes(raw);
 const owner='00000000-0000-4000-8000-000000000001', other='00000000-0000-4000-8000-000000000002', ownDoc='00000000-0000-4000-8000-000000000101', otherDoc='00000000-0000-4000-8000-000000000102', nonexistent='00000000-0000-4000-8000-000000000103';
-function harness({authenticated=true,owns=true,dbError=false}={}) {
+function harness({authenticated=true,owns=true,dbError=false, missingDob=false}={}) {
  let handler,reads=[],writes=[],ai=0;
- const docs=[{id:ownDoc,patient_id:owner,extracted_entities:{}},{id:otherDoc,patient_id:other,extracted_entities:{diagnoses:[{name:'SYNTHETIC NEVER COPY',confidence:1,classification:'confirmed_diagnosis'}]}}];
+ const docs=[{id:ownDoc,patient_id:owner,extracted_entities:missingDob?{patientInfo:{dob:"1980-01-01"}}:{}},{id:otherDoc,patient_id:other,extracted_entities:{diagnoses:[{name:'SYNTHETIC NEVER COPY',confidence:1,classification:'confirmed_diagnosis'}]}}];
  const client={from:table=>{
    const filters={};let fields;
    const result=()=>{
@@ -17,7 +17,7 @@ function harness({authenticated=true,owns=true,dbError=false}={}) {
        if(dbError)return {data:null,error:{message:'synthetic database error'}};
        return {data:docs.find(d=>d.id===filters.id&&d.patient_id===filters.patient_id)||null,error:null};
      }
-     if(table==='patients')return {data:{name:'QA owner',dob:'1980-01-01',gender:'other'},error:null};
+     if(table==='patients')return {data:{name:'QA owner',dob:missingDob?null:'1980-01-01',gender:'other'},error:null};
      if(table==='patient_summaries')return {data:null,error:null};
      return {data:[],error:null};
    };
@@ -32,3 +32,5 @@ test('own document is scoped to target patient and produces same-patient summary
 test('no document remains supported for profile summary refresh',async()=>{const h=harness();let r=await h.call({patientId:owner});assert.equal(r.status,200);assert.equal(h.reads.length,0);assert.equal(h.writes[0].data.patient_id,owner);});
 test('unauthenticated or unauthorized patient requests cannot read or write',async()=>{let h=harness({authenticated:false});assert.equal((await h.call({patientId:owner,documentId:ownDoc})).status,401);assert.equal(h.reads.length,0);h=harness();assert.equal((await h.call({patientId:other,documentId:otherDoc})).status,403);assert.equal(h.reads.length,0);assert.equal(h.writes.length,0);});
 test('invalid IDs and errors fail closed',async()=>{let h=harness();assert.equal((await h.call({patientId:{},documentId:ownDoc})).status,400);assert.equal((await h.call({patientId:owner,documentId:{}})).status,400);assert.equal(h.reads.length,0);h=harness({dbError:true});assert.equal((await h.call({patientId:owner,documentId:ownDoc})).status,500);assert.equal(h.writes.length,0);});
+
+test('unverified extracted date is never written into an unknown patient DOB',async()=>{const h=harness({missingDob:true});const r=await h.call({patientId:owner,documentId:ownDoc});assert.equal(r.status,200);assert.equal(h.writes.length,1);assert.equal(h.writes[0].table,'patient_summaries');assert.equal(h.writes[0].data.summary.patientInfo.dob,null);});

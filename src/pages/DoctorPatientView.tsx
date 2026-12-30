@@ -1,3 +1,4 @@
+import { ageLabel } from "@/lib/patient-dob";
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,7 +15,7 @@ import { DigitalPrescription } from "@/components/DigitalPrescription";
 interface Patient {
   id: string;
   name: string;
-  dob: string;
+  dob: string | null;
   gender: string;
   primary_contact: string;
   blood_group?: string;
@@ -146,7 +147,7 @@ export default function DoctorPatientView() {
             <div>
               <CardTitle className="text-2xl">{patient.name}</CardTitle>
               <CardDescription>
-                {patient.gender} • Age: {new Date().getFullYear() - new Date(patient.dob).getFullYear()} years
+                {patient.gender} • Age: {ageLabel(patient.dob)}
                 {patient.blood_group && ` • Blood Group: ${patient.blood_group}`}
               </CardDescription>
             </div>

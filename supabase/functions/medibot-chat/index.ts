@@ -1,3 +1,4 @@
+import { ageFromDob } from "../_shared/patient-dob.ts";
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
@@ -147,7 +148,7 @@ serve(async (req) => {
       const labs = labsData.data || [];
       const summary = summaryData.data?.summary;
 
-      const patientAge = patient?.dob ? new Date().getFullYear() - new Date(patient.dob).getFullYear() : "Unknown";
+      const patientAge = ageFromDob(patient?.dob) ?? "Unknown";
 
       medicalContext = `PATIENT INFORMATION:
 Name: ${patient?.name || "Unknown"}

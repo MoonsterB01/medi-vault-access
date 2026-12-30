@@ -1,3 +1,4 @@
+import { dobLabel } from "@/lib/patient-dob";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
@@ -68,7 +69,7 @@ interface RefundRecord {
     shareable_id: string;
     name: string;
     primary_contact: string;
-    dob: string;
+    dob: string | null;
   };
   approver?: {
     name: string;
@@ -346,7 +347,7 @@ export default function RefundHistory({ hospitalData }: { hospitalData: any }) {
                         {refund.patient.name}
                       </TableCell>
                       <TableCell>
-                        {format(new Date(refund.patient.dob), "dd/MM/yyyy")}
+                        {dobLabel(refund.patient.dob)}
                       </TableCell>
                       <TableCell>{refund.patient.primary_contact}</TableCell>
                       <TableCell className="font-mono text-sm">

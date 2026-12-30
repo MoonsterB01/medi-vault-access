@@ -1,3 +1,4 @@
+import { validDob } from "@/lib/patient-dob";
 import { z } from "zod";
 
 /**
@@ -21,15 +22,8 @@ export const patientSchema = z.object({
     .max(100, { message: "Name must be less than 100 characters" })
     .regex(NAME_REGEX, { message: "Name can only contain letters, spaces, hyphens, and apostrophes" }),
   
-  dob: z.string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, { message: "Date must be in YYYY-MM-DD format" })
-    .refine((date) => {
-      const parsedDate = new Date(date);
-      const now = new Date();
-      const minAge = new Date(now.getFullYear() - 120, now.getMonth(), now.getDate());
-      return parsedDate <= now && parsedDate >= minAge;
-    }, { message: "Please enter a valid birth date" }),
-    
+  dob: z.string().refine(value => value === "" || validDob(value), { message: "Please enter a valid birth date" }),
+
   gender: z.union([
     z.literal("Male"),
     z.literal("Female"), 

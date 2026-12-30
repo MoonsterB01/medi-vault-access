@@ -211,9 +211,8 @@ const handler = async (req: Request): Promise<Response> => {
                 if (!patient.name && newEntities.patientInfo.name) {
                     updates.name = newEntities.patientInfo.name;
                 }
-                if (!patient.dob && newEntities.patientInfo.dob) {
-                    updates.dob = newEntities.patientInfo.dob;
-                }
+                // Do not copy an extracted date into the authoritative profile.
+                // The patient or authorized clinician must explicitly enter it.
                 if (!patient.gender && newEntities.patientInfo.gender) {
                     updates.gender = newEntities.patientInfo.gender;
                 }

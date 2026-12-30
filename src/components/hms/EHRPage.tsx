@@ -1,3 +1,4 @@
+import { ageLabel } from "@/lib/patient-dob";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,7 @@ interface Patient {
   name: string;
   primary_contact: string;
   gender: string;
-  dob: string;
+  dob: string | null;
   blood_group: string | null;
   allergies: any;
   medical_notes: string | null;
@@ -149,17 +150,6 @@ export default function EHRPage({ hospitalData }: { hospitalData: any }) {
       .order("startdate", { ascending: false })
       .limit(20);
     setPatientMedications(medications || []);
-  };
-
-  const calculateAge = (dob: string) => {
-    const birthDate = new Date(dob);
-    const today = new Date();
-    let age = today.getFullYear() - birthDate.getFullYear();
-    const monthDiff = today.getMonth() - birthDate.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-      age--;
-    }
-    return age;
   };
 
   const calculateWaitingTime = (appointmentTime: string) => {
@@ -381,7 +371,7 @@ export default function EHRPage({ hospitalData }: { hospitalData: any }) {
                       <div>
                         <p className="text-sm text-muted-foreground">Age / Gender</p>
                         <p className="font-medium">
-                          {calculateAge(selectedPatient.dob)} yrs / {selectedPatient.gender}
+                          {ageLabel(selectedPatient.dob)} / {selectedPatient.gender}
                         </p>
                       </div>
                       <div>
