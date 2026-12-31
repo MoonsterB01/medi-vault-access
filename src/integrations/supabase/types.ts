@@ -1950,7 +1950,7 @@ export type Database = {
           blood_group: string | null
           created_at: string
           created_by: string
-          dob: string
+          dob: string | null
           emergency_contact: Json | null
           gender: string
           hospital_id: string | null
@@ -1967,7 +1967,7 @@ export type Database = {
           blood_group?: string | null
           created_at?: string
           created_by: string
-          dob: string
+          dob?: string | null
           emergency_contact?: Json | null
           gender: string
           hospital_id?: string | null
@@ -1983,7 +1983,7 @@ export type Database = {
           blood_group?: string | null
           created_at?: string
           created_by?: string
-          dob?: string
+          dob?: string | null
           emergency_contact?: Json | null
           gender?: string
           hospital_id?: string | null

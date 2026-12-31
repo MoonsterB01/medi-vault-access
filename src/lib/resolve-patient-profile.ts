@@ -1,3 +1,4 @@
+import { validDob } from "@/lib/patient-dob";
 import { supabase } from "@/integrations/supabase/client";
 import { matchesPatientScope, viewPermissions } from "@/lib/patient-profile-scope";
 
@@ -27,8 +28,9 @@ export async function resolvePatientProfile(userId: string, linkedId: string | n
   const { data: account } = await supabase.from("users").select("name").eq("id", userId).maybeSingle();
   if (!stillCurrent()) throw new Error("Profile changed.");
   const patientName = account?.name || auth.user.user_metadata?.full_name || auth.user.user_metadata?.name || "New Patient";
+  const declaredDob = auth.user.user_metadata?.dob;
   const { data: created, error: creationError } = await supabase.from("patients").insert({
-    name: patientName, dob: new Date(Date.now() - 30 * 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    name: patientName, dob: validDob(declaredDob) ? declaredDob : null,
     gender: "Not Specified", primary_contact: auth.user.email || "", created_by: userId
   }).select().single();
   if (creationError || !created || !stillCurrent() || !matchesPatientScope(created, userId, null)) throw new Error("Patient profile could not be created. Retry.");
