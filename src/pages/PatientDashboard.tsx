@@ -144,16 +144,23 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
     }
   }, [location.hash]);
 
-  const loadProfile = useCallback(async () => {
+  const loadProfile = useCallback(async (keepOwnUploadPatientId?: string) => {
     if (!mounted.current) return;
     const run = ++generation.current;
     const current = () => mounted.current && run === generation.current;
-    setProfileStatus("loading");
-    setPatientData(null); setDocuments([]); setPrescriptions([]); setGrant(null);
-    setMissingFields([]); setMissingInfoDialogOpen(false); setPrescriptionsUnavailable(false);
+    // Only a completed upload to the already verified own profile may refresh in place.
+    // Initial loads, retries and family profiles keep the existing fail-closed reset.
+    const keepOwnUploadReceipt = !linkedId && Boolean(keepOwnUploadPatientId);
+    if (!keepOwnUploadReceipt) {
+      setProfileStatus("loading");
+      setPatientData(null); setDocuments([]); setPrescriptions([]); setGrant(null);
+      setMissingFields([]); setMissingInfoDialogOpen(false); setPrescriptionsUnavailable(false);
+    }
     try {
-      const patient = await resolvePatientProfile(user.id, linkedId, current, !linkedId);
+      const patient = await resolvePatientProfile(user.id, linkedId, current, !linkedId && !keepOwnUploadReceipt);
       if (!current()) return;
+      // Never retain a receipt if the authenticated own profile changed during refresh.
+      if (keepOwnUploadReceipt && patient.id !== keepOwnUploadPatientId) throw new Error("Selected profile changed.");
       // All dependent rows are read for exactly this patient. Commit the snapshot together.
       const [docs, rx] = await Promise.all([
         supabase.from("documents").select("*, patients (name, shareable_id)").eq("patient_id", patient.id).order("uploaded_at", { ascending: false }),
@@ -168,9 +175,11 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
       if (!current()) return;
       setPatientData(patient); setDocuments(nextDocs); setPrescriptions(nextRx); setGrant(permission);
       setPrescriptionsUnavailable(Boolean(rx.error)); setProfileStatus("ready");
+      return true;
     } catch {
       if (!current()) return;
       setPatientData(null); setDocuments([]); setPrescriptions([]); setGrant(null);
+      setMissingFields([]); setMissingInfoDialogOpen(false); setPrescriptionsUnavailable(false);
       setProfileStatus("unavailable");
     }
   }, [user.id, linkedId]);
@@ -213,7 +222,7 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
   }, [user.id, linkedId, profileStatus]);
 
   // The callback always reloads the currently scoped profile, never an implicit own account.
-  const fetchPatientData = async (_userId?: string) => loadProfile();
+  const fetchPatientData = async (_userId?: string) => { await loadProfile(); };
 
   const copyShareableId = (id: string) => {
     navigator.clipboard.writeText(id);
@@ -230,7 +239,15 @@ function ScopedPatientDashboard({ user, linkedId }: { user: any; linkedId: strin
     return type ? type.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'Document';
   };
 
-  const onUploadSuccess = async () => { await loadProfile(); };
+  const onUploadSuccess = async () => {
+    const keepOwnId = !isFamilyMode && uploadTargetReady ? patientData.id : undefined;
+    const refreshed = await loadProfile(keepOwnId);
+    if (keepOwnId && refreshed && mounted.current) {
+      // Keeping the upload tab mounted must not leave the dashboard summary or quota stale.
+      refreshSummary();
+      void subscription.refresh();
+    }
+  };
 
   // Use one confirmation and deletion path, in the report detail.
   const canDeleteDocument = (doc: any) => !isFamilyMode && uploadTargetReady &&
