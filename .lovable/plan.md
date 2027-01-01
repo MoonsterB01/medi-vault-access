@@ -1,44 +1,54 @@
-# MediVault Email Reports Workflow
+# Android-first MediVault: safe implementation plan
 
-## Goal
-Let a patient or trusted family member get reports into the correct person’s Health Passport by forwarding a message, setting up filtered automatic forwarding, or giving a lab the patient’s MediVault address. Keep the process understandable, private, and recoverable when an email cannot be matched or read.
+## Recommendation
+Create a genuine Expo/React Native patient app in an independent private workspace, with mock-only connections during development. Leave the published Vite site and public GitHub main untouched. Do not add mobile to the current project yet.
 
-## Recommended address
-Give each patient a stable, short, professional address with a family-chosen label, for example `papa@in.<MediVault-domain>` or `me@in.<MediVault-domain>`. Do not put a full name, date of birth, or medical detail in the address, and do not make a long random code the memorable part. The address identifies the destination; it is not proof of who sent a message. Require sender verification or a one-tap review for untrusted senders. A branded receiving domain must be secured and configured before addresses are offered; the project currently has no custom domain.
+The inspected working tree is clean at `32dca482173d403e0907bcab69642afbddbfcd4f`. Source was reviewed; deployment, live policies, and native behavior were not verified. No tests, Supabase calls, settings changes, commits, asset generation, or deployments were performed.
 
-## Patient and family workflow
-1. From the signed-in dashboard, choose the family member whose records should receive email and open **Email reports** in Settings. Create or pause that person’s address; show the recipient name beside it and provide copy/share controls.
-2. Offer three clear ways to use it:
-   - **Send an existing report:** forward selected report emails from Gmail, Outlook, or another mailbox. This is user-selected forwarding, not inbox scanning.
-   - **Forward new reports automatically:** provide short, provider-specific setup steps. The user adds MediVault’s address as a forwarding destination, completes the provider’s confirmation, and creates a narrow rule for lab/clinic senders or report-like messages with attachments. Do not recommend forwarding the entire inbox. Existing old messages are not included by a new rule, so users forward selected older reports separately.
-   - **Send directly from a lab:** add the MediVault address as the report-delivery email in a lab account or share it with the lab when that lab supports a recipient email. Clearly offer forwarding as the fallback when the lab cannot send to a second address.
-3. For linked family members, use the existing server-verified upload permission model. The email address is tied to exactly one patient; users must choose the correct family member before creating or sharing it. Revoking family access or pausing/rotating an address stops future intake without changing documents already saved.
+## Smallest supported sequence
+1. **Isolation approval:** prepare an independent project/remix with no Git connection or a separate private repository. Remove production references before running previews; a remix does not automatically isolate services. Confirm migration eligibility and mobile availability. Do not provision/copy a database.
+2. **Migration approval, separate message:** run the full supported Classic-to-TanStack Start upgrade there. No smaller compatibility switch is documented. Preserve routes, auth guards, styling, upload/retrieval behavior, and privacy wording through the required routing, React/Tailwind, SSR, and configuration changes. Preserve behavior—not the Vite implementation.
+3. **Native approval, later message:** after migration review, add Expo in that workspace’s non-draft main version, then implement Stage 1 only.
+4. **QA approval:** use local mocks and an Android emulator/device; optionally an isolated local backend with synthetic fixtures. No live connection or release is included.
 
-## What happens when an email arrives
-1. Confirm the recipient address is active and maps to one patient; validate the email and attachments, reject unsupported or oversized files safely, and deduplicate by message and attachment identity.
-2. Treat a new or untrusted sender as **Needs review**. Show who sent it, when it arrived, the attachment names/previews, and the intended family member. A one-tap approval saves it; the user may trust that sender for future automatic saving. Do not infer a different patient from text in the report or silently switch family members.
-3. Save supported PDFs and photos through the same medical-document storage and background-reading flow used by dashboard uploads. Show **Received**, **Saved to [person]’s records**, or a plain recovery message; keep extraction status separate from successful saving. Notify the account holder without including report contents in email notifications.
-4. If the attachment is a duplicate, unreadable, password-protected, unsupported, or too large, explain what happened and offer a next step (skip duplicate, retry, upload manually, or resolve the PDF password). Do not create a misleading “saved” confirmation for a failed file.
-5. Keep only the email metadata needed for routing, deduplication, troubleshooting, and an intake history. Avoid retaining full email bodies when attachments and minimal metadata are sufficient. Make intake history, sender approvals, pause, and address rotation easy to find.
+**Important migration gate:** the official migration also classifies and moves eligible Edge Function implementations/call sites. It is not automatically frontend-only. Establish contract-preserving handling before approval; do not proceed if the supported workflow cannot retain the shared external endpoints. No function deployment, database migration, or current service-setting change is permitted.
 
-## Safety and privacy boundaries
-- No Gmail/Outlook inbox-wide OAuth access or background inbox reading; automatic forwarding is configured by the user in their existing mail provider.
-- Never trust the visible From address alone. Verify forwarding setup and email authentication where available; quarantine uncertain mail for review. The address itself is not an authentication credential.
-- Do not expose a public unauthenticated document-upload path. The current `upload-document` function requires a signed-in caller and checks patient upload permission, so email intake needs a separate provider-authenticated server path that validates the active address, recipient patient, sender/review state, and upload permission before writing files.
-- Preserve the existing `medical-documents` storage bucket and asynchronous document-reading pipeline. Do not promise that labs support direct delivery or that every email provider supports automatic forwarding.
+## Isolation from public main
+A migration draft stays out of Git until accepted, but native addition cannot happen in a draft. Lovable’s “main version” means non-draft workspace, not necessarily Git’s `main` branch. Selecting another synced branch can isolate code, but requires a user-controlled Git setting change and does not isolate data. I cannot confirm that this alone supports the entire isolated native workflow. An independent private workspace is safer; it must pass the eligibility gate first.
 
-## Delivery sequence
-1. **Foundation:** secure the branded inbound domain and receiving provider; create patient-bound addresses, authenticated intake, attachment validation, deduplication, review queue, intake history, and pause/rotate controls.
-2. **Forwarding and lab setup:** add simple manual-forward instructions, guided Gmail/Outlook filtered-forwarding steps, confirmation status, and direct-lab setup with a manual-forward fallback.
-3. **Reliability polish:** add clear failure/retry paths, sender approvals, duplicate handling, supported-format/size guidance, and synthetic end-to-end tests across owner, permitted family member, revoked access, unknown sender, and wrong-recipient cases.
+Git sync is not publishing. Do not merge, switch this project’s synced branch, publish the website, or distribute an app during development. Avoid changes under `supabase/functions`, which can trigger external function deployment through sync.
 
-## Technical details
-Current app entry points are `/patient-dashboard` and `/settings`. Dashboard uploads use `src/components/DocumentUpload.tsx` and `supabase/functions/upload-document/index.ts`; that function checks signed-in ownership/family upload permission, saves into `medical-documents`, and triggers `generate-document-summary` asynchronously. No email-ingestion or forwarding implementation was found in the searched source, functions, or migrations. Build email intake as a separate server-verified channel that reuses the established storage and processing behavior without weakening the signed-in upload boundary. Keep the address/domain provider-neutral until a branded domain and inbound-email service are selected.
+## Shared contracts, native implementation
+Share types, validation, patient-scope rules, and service contracts. Keep the web client; use a native-specific Supabase client with secure token storage, lifecycle-aware session refresh, and callback handling where needed. The existing browser preview-auth broker cannot be reused natively. Sharing accounts means the same backend identity—not copying web sessions. Never put elevated credentials in the app.
 
-## Acceptance checklist
-- A patient can create, copy, pause, and rotate a short readable address for the correct family member.
-- Selected old reports can be manually forwarded; future matching reports can be auto-forwarded using a narrow user-created rule; direct lab delivery is offered only where supported.
-- Supported attachments from an approved sender save once to the intended patient and enter existing background processing.
-- Unknown senders wait for review; a wrong patient, inactive address, or revoked upload permission cannot silently add a document.
-- Duplicates, password-protected files, unsupported types, size limits, and processing failures produce accurate status and a useful next step.
-- No inbox-wide access is requested; intake history shows destination and outcome without exposing report contents in notifications.
+Inject mocks, omit production credentials, and block production network destinations. Ordinary previews/Android testing builds can otherwise reach real data.
+
+Native scope: sign-in → own/family selection → PDF/photo upload → truthful saved confirmation → find/reopen exact original; plus Visit Pack, family consent/revocation, and eligible own-upload export/delete. Use native camera/file/view/print/share adapters, only on user action. Preserve uploaded bytes, existing permissions, and uncertainty labels. No public sharing, research enrollment, new AI transmission, or medical advice.
+
+## Existing boundaries to preserve
+- `DocumentUpload.tsx` calls `upload-document`; `DocumentDetail.tsx` and `src/lib/storage.ts` retrieve originals from `medical-documents`.
+- `src/lib/visit-pack.ts`: private, non-AI index of 1–8 reports, not a bundle of originals.
+- `owned-originals-export.ts`: eligible own uploads only, up to 25 files/100 MiB—not a full account export.
+- `reportDeletion.ts`, `delete-personal-report`, and migrations `20261227140029`/`20261227140035`: restricted personal-report deletion with pending/review outcomes. Account deletion is unavailable.
+- Revocation must block new access and clear active screens. Previously issued URLs may remain valid until expiry; downloaded/printed copies cannot be recalled.
+
+## Synthetic acceptance checklist
+- Owner, permitted caregiver, view-only, revoked, and unrelated users get correct access; forged patient IDs fail.
+- Profile switching cancels stale upload/view/export results; logout clears sessions and temporary files.
+- PDF/photo originals reopen byte-for-byte; expiry, interruption, duplicates, and analysis failure never create false confirmation.
+- Visit Pack/export retain limits; deletion rejects ineligible/family records and handles retries honestly.
+- Android back navigation, denied permissions, large text, small screens, and light/dark mode work without overlap.
+- Extraction and uncertain AI interpretation remain distinct; tests make zero production or paid-AI requests.
+
+Reuse synthetic tests in `tests/`; add native device coverage. Mocks cannot prove deployed RLS or function behavior.
+
+## Blockers, cost, approvals, reversibility
+**Blockers:** isolated-workspace eligibility; preserving external function contracts through the official migration; unverified deployed parity; and consent controls. `Settings.tsx` AI/research switches currently update local state, while the inspected upload analysis branch does not consult them. Do not claim enforced opt-out; production consent parity needs clarification and separately approved work.
+
+**Credits:** official migration estimate is 10–35 credits, not a repository-specific quote. Native implementation and QA cost extra; approve separate caps after scope review. The December mobile offer expired December 31, 2026. Avoid paid cloud simulators/assets/store work.
+
+**Explicit approvals:** isolation/mock setup; migration confirmation in a separate message; native addition in a later message; isolated QA setup. Production connections, callback/settings changes, backend fixes, public-main merge, web publishing, and store release each need separate authorization.
+
+**Reversal:** migration can be reverted through project history. Lovable documents native addition as non-removable; an independent workspace contains that commitment. Code rollback cannot recall exported copies or undo external changes.
+
+Sources: [Upgrade](https://docs.lovable.dev/features/upgrade-to-tanstack-start), [Mobile apps](https://docs.lovable.dev/features/mobile-apps), [Testing](https://docs.lovable.dev/features/mobile-apps-test), [Git sync](https://docs.lovable.dev/integrations/git-sync-overview), [Remix](https://docs.lovable.dev/features/projects/remix).
